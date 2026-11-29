@@ -3,7 +3,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { priceSku, type CatalogView, type Plan, type Sku } from "@/lib/catalog";
 import { couponDiscount, invGross } from "@/lib/money";
-import { actor, method, needStaff, needUser, type Ctx } from "../ctx";
+import { claimOp, needReason, opKey, reasonArg, staffAudit } from "../admin-ops";
+import { actor, method, needPerm, needStaff, needUser, type Ctx } from "../ctx";
 import type { DB, Tx } from "../db/client";
 import { coupons, domainContacts, invoiceItems, invoices, payments, plans, servers, tlds, transactions, users } from "../db/schema";
 import { enqueue } from "../jobs";
@@ -266,10 +267,17 @@ export const billingRpc = {
     if (!r.length) fail("صورتحساب پیدا نشد.", 404);
   }),
 
-  "billing.markPaid": method(z.tuple([z.string().max(40)]), async (ctx, [invId]) => {
-    needStaff(ctx, "billing");
-    await ctx.db.transaction((tx) => settleInvoice(tx, invId, "ثبت دستی مدیر"));
-    await logAudit(ctx.db, actor(ctx), "علامت‌گذاری پرداخت‌شده", invId, ctx.ip);
+  /** a payment received outside the gateways (bank transfer, cash): its own permission and a reason (e.g. the bank
+      reference). The ledger line says it was entered by staff, so it is never confused with a gateway-verified payment.
+      Settling locks the invoice row and refuses a paid one, so a second click cannot pay it twice. */
+  "billing.markPaid": method(z.tuple([z.string().max(40), reasonArg]), async (ctx, [invId, raw]) => {
+    needPerm(ctx, "billing:adjust");
+    const reason = needReason(raw);
+    await ctx.db.transaction(async (tx) => {
+      const [prev] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, invId));
+      await settleInvoice(tx, invId, "ثبت دستی مدیر: " + reason.slice(0, 120));
+      await staffAudit(tx, ctx, "ثبت پرداخت دستی", invId, { entity: "invoice", reason, before: { status: prev?.status }, after: { status: "paid" } });
+    });
   }),
 
   /** staff: emails/SMSes the customer a reminder for an open invoice (at most once a day per invoice) */
@@ -282,27 +290,37 @@ export const billingRpc = {
     await logAudit(ctx.db, actor(ctx), "ارسال یادآوری پرداخت", invId, ctx.ip);
   }),
 
-  "billing.refund": method(z.tuple([z.string().max(40)]), async (ctx, [invId]) => {
-    needStaff(ctx, "billing");
+  /** refunds a paid invoice to the customer's wallet (no gateway refund API exists; see the admin report).
+      The invoice row is locked and must still be "paid", so a repeated request refunds once. */
+  "billing.refund": method(z.tuple([z.string().max(40), reasonArg]), async (ctx, [invId, raw]) => {
+    needPerm(ctx, "billing:refund");
+    const reason = needReason(raw);
     await ctx.db.transaction(async (tx) => {
       const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invId)).for("update");
-      if (!inv || inv.status !== "paid") fail("فقط صورتحساب پرداخت‌شده قابل بازگشت وجه است.");
+      if (!inv) fail("صورتحساب پیدا نشد.", 404);
+      if (inv!.status === "refunded") fail("این صورتحساب قبلاً بازگشت وجه شده است.", 409);
+      if (inv!.status !== "paid") fail("فقط صورتحساب پرداخت‌شده قابل بازگشت وجه است.");
       const items = await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invId));
       const gross = invGross({ items, tax: inv!.taxRate });
       await tx.update(invoices).set({ status: "refunded" }).where(eq(invoices.id, invId));
       await tx.update(users).set({ balance: sql`${users.balance} + ${gross}` }).where(eq(users.id, inv!.userId));
       await tx.insert(transactions).values({ id: rid("TX"), userId: inv!.userId, type: "refund", amount: gross, method: "کیف پول", desc: "بازگشت وجه " + invId });
       await notify(tx, inv!.userId, "wallet", "مبلغ صورتحساب " + invId + " به کیف پول بازگشت");
+      await staffAudit(tx, ctx, "بازگشت وجه " + gross.toLocaleString("fa-IR") + " تومان به کیف پول", invId, { entity: "invoice", reason, before: { status: "paid" }, after: { status: "refunded", amount: gross, userId: inv!.userId } });
     });
-    await logAudit(ctx.db, actor(ctx), "بازگشت وجه", invId, ctx.ip);
   }),
 
-  "billing.createInvoice": method(z.tuple([z.object({ userId: z.string().max(40), due: z.string().max(20).optional(), items: z.array(z.object({ desc: z.string().min(1).max(200), amount })).min(1).max(50) })]), async (ctx, [d]) => {
+  /** a manual invoice; the idempotency key makes a double submit issue one invoice */
+  "billing.createInvoice": method(z.tuple([z.object({ userId: z.string().max(40), due: z.string().max(20).optional(), items: z.array(z.object({ desc: z.string().min(1).max(200), amount }).strict()).min(1).max(50) }).strict(), opKey]), async (ctx, [d, key]) => {
     needStaff(ctx, "billing");
-    const [u] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.id, d.userId));
+    const [u] = await ctx.db.select({ id: users.id }).from(users).where(and(eq(users.id, d.userId), eq(users.role, "user")));
     if (!u) fail("مشتری پیدا نشد.");
     if (d.items.some((i) => i.amount <= 0)) fail("مبلغ هر ردیف باید مثبت باشد.");
-    const id = await createInvoice(ctx.db, d.userId, d.items.map((i) => ({ desc: i.desc.trim(), amount: i.amount })), { dueDays: 7 });
-    await logAudit(ctx.db, actor(ctx), "صدور صورتحساب دستی", d.userId + " / " + id, ctx.ip);
+    return ctx.db.transaction(async (tx) => {
+      if (!(await claimOp(tx, ctx, key, "createInvoice"))) return { duplicate: true };
+      const id = await createInvoice(tx, d.userId, d.items.map((i) => ({ desc: i.desc.trim(), amount: i.amount })), { dueDays: 7 });
+      await staffAudit(tx, ctx, "صدور صورتحساب دستی", id, { entity: "invoice", after: { userId: d.userId, items: d.items.length, net: d.items.reduce((s, i) => s + i.amount, 0) } });
+      return { id, duplicate: false };
+    });
   }),
 };

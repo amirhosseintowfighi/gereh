@@ -6,7 +6,8 @@ import type { SearchHit, Series, ServiceRow, TxFilter, UserActivity, UserOrders,
 import { adminDetailApi } from "@/lib/admin-detail-api";
 import { BTN_G, BTN_MD, BTN_SM, INPUT, TEXTAREA } from "@/lib/cls";
 import { fa, toEnDigits, toman } from "@/lib/format";
-import { api } from "@/lib/store";
+import { api, opKey } from "@/lib/store";
+import { UserHistoryCard, useCan } from "./admin-access";
 import { billingApi } from "@/lib/vps-billing-api";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
@@ -58,10 +59,11 @@ export function AdminUser360({ id }: { id: string }) {
 
 /* ---------- خلاصه ---------- */
 function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void> }) {
-  const { notify } = useApp();
+  const { notify, prompt } = useApp();
+  const canDo = useCan();
   const router = useRouter();
   const u = s.user;
-  const [adj, setAdj] = useState({ amount: "", reason: "" });
+  const [adj, setAdj] = useState(() => ({ amount: "", reason: "", key: opKey() }));
   const [msg, setMsg] = useState("");
   const COUNT: [string, string][] = [["servers", "سرور"], ["hosting", "هاست"], ["domains", "دامنه"], ["apps", "اپ"], ["dbs", "پایگاه داده"], ["buckets", "باکت"], ["mail", "دامنه ایمیل"], ["geo", "Geo DNS"], ["aiKeys", "کلید AI"], ["builder", "پروژه بافت"], ["tickets", "تیکت"]];
   return (
@@ -86,13 +88,13 @@ function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void>
         </Card>
         <Card title="اقدامات" icon="settings-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {u.kyc !== "verified" && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { kyc: "verified" }); notify("احراز هویت تأیید شد"); await reload(); }}><Icon name="fingerprint" size={16} /> تأیید احراز</AsyncButton>}
-            {u.twofa && <AsyncButton className={BTN_G + BTN_MD} confirmText={"ورود دومرحله‌ای " + u.name + " غیرفعال شود؟ پس از تأیید هویت مشتری این کار را انجام دهید."} onClick={async () => { await adminDetailApi.resetTwofa(u.id); notify("ورود دومرحله‌ای غیرفعال شد", "shield-check"); await reload(); }}><Icon name="shield-alert" size={16} /> بازنشانی ورود دومرحله‌ای</AsyncButton>}
-            {u.role === "user" && <AsyncButton className={BTN_G + BTN_MD} confirmText={"با حساب " + u.name + " وارد پنل کاربری شوید؟ این کار در گزارش فعالیت ثبت می‌شود."} onClick={async () => { await api.admin.impersonate(u.id); notify("اکنون پنل " + u.name + " را می‌بینید", "user-round"); router.push("/panel"); }}><Icon name="eye" size={16} /> ورود به‌جای کاربر</AsyncButton>}
-            <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.auth.forgot(u.email); notify("ایمیل بازیابی رمز ارسال شد", "mail"); }}><Icon name="mail" size={16} /> ارسال بازیابی رمز</AsyncButton>
-            {u.status === "suspended"
+            {canDo("users:manage") && u.kyc !== "verified" && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { kyc: "verified" }); notify("احراز هویت تأیید شد"); await reload(); }}><Icon name="fingerprint" size={16} /> تأیید احراز</AsyncButton>}
+            {canDo("users:security") && u.twofa && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const why = await prompt("چطور هویت " + u.name + " را تأیید کردید؟", { title: "بازنشانی ورود دومرحله‌ای", ok: "غیرفعال کن", hint: "فقط پس از تأیید هویت مشتری. مشتری اعلان می‌گیرد و این کار با دلیل در گزارش فعالیت می‌ماند." }); if (why === null) return; await adminDetailApi.resetTwofa(u.id, why); notify("ورود دومرحله‌ای غیرفعال شد", "shield-check"); await reload(); }}><Icon name="shield-alert" size={16} /> بازنشانی ورود دومرحله‌ای</AsyncButton>}
+            {canDo("users:impersonate") && u.role === "user" && <AsyncButton className={BTN_G + BTN_MD} confirmText={"با حساب " + u.name + " وارد پنل کاربری شوید؟ این کار در گزارش فعالیت ثبت می‌شود."} onClick={async () => { await api.admin.impersonate(u.id); notify("اکنون پنل " + u.name + " را می‌بینید", "user-round"); router.push("/panel"); }}><Icon name="eye" size={16} /> ورود به‌جای کاربر</AsyncButton>}
+            {canDo("users:pii") && canDo("users:manage") && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.auth.forgot(u.email); notify("ایمیل بازیابی رمز ارسال شد", "mail"); }}><Icon name="mail" size={16} /> ارسال بازیابی رمز</AsyncButton>}
+            {canDo("users:manage") && (u.status === "suspended"
               ? <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { status: "active" }); notify("حساب فعال شد"); await reload(); }}><Icon name="circle-check" size={16} /> رفع تعلیق حساب</AsyncButton>
-              : <AsyncButton danger confirmText={"حساب " + u.name + " معلق شود؟"} onClick={async () => { await api.admin.updateUser(u.id, { status: "suspended" }); notify("حساب معلق شد"); await reload(); }}><Icon name="ban" size={16} /> تعلیق حساب</AsyncButton>}
+              : <AsyncButton danger onClick={async () => { const why = await prompt("دلیل تعلیق حساب " + u.name, { title: "تعلیق حساب", ok: "تعلیق", hint: "ورود مشتری مسدود و نشست‌هایش بسته می‌شود. سرویس‌ها خودکار متوقف نمی‌شوند؛ برای آن از زبانهٔ سرویس‌ها اقدام کنید." }); if (why === null) return; await api.admin.updateUser(u.id, { status: "suspended" }, why); notify("حساب معلق شد"); await reload(); }}><Icon name="ban" size={16} /> تعلیق حساب</AsyncButton>)}
           </div>
           <Field label="سطح حساب" className="mt-4"><Select value={s.levelId} label="سطح حساب"
             onChange={async (v) => { try { await billingApi.adminSetLevel(u.id, v); notify("سطح حساب تغییر کرد"); await reload(); } catch (e) { notify(errText(e), "circle-alert"); } }}
@@ -100,7 +102,8 @@ function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void>
         </Card>
       </div>
       <div className="grid lg:grid-cols-3 gap-4">
-        <Card title="تغییر موجودی" icon="wallet">
+        {canDo("billing:adjust") && <Card title="اصلاح دستی موجودی" icon="wallet">
+          <p className="text-xs text-white/55 leading-6 mb-2">موجودی فعلی {toman(u.balance)}. هر اصلاح با دلیل، نام شما و موجودی قبل/بعد در گزارش فعالیت ثبت می‌شود و دوبار کلیک فقط یک بار اعمال می‌شود.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
             <input value={adj.amount} onChange={(e) => setAdj((x) => ({ ...x, amount: e.target.value }))} dir="ltr" inputMode="numeric" aria-label="مبلغ تغییر (منفی برای کسر)" placeholder="+500000 / -200000" className={INPUT + " text-start tabular"} />
             <input value={adj.reason} onChange={(e) => setAdj((x) => ({ ...x, reason: e.target.value }))} aria-label="دلیل" placeholder="دلیل (در تراکنش و گزارش ثبت می‌شود)" className={INPUT} />
@@ -109,14 +112,14 @@ function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void>
             const n = parseInt(toEnDigits(adj.amount).replace(/[^\d-]/g, ""), 10);
             if (!n) throw new Error("مبلغ معتبر وارد کنید.");
             if (!adj.reason.trim()) throw new Error("دلیل را بنویسید.");
-            await api.admin.adjustBalance(u.id, n, adj.reason.trim()); setAdj({ amount: "", reason: "" }); notify("موجودی به‌روز شد", "wallet"); await reload();
+            const x = await api.admin.adjustBalance(u.id, n, adj.reason.trim(), adj.key); setAdj({ amount: "", reason: "", key: opKey() }); notify(x.duplicate ? "این تغییر قبلاً ثبت شده بود" : "موجودی به‌روز شد", "wallet"); await reload();
           }}>اعمال</AsyncButton></div>
           {s.wallets.length > 0 && <ul className="mt-4 text-sm divide-y divide-white/[0.06]">{s.wallets.map((w) => <li key={w.id} className="flex justify-between py-2"><span>کیف پول پروژه «{w.name}»</span><span className="tabular">{toman(w.balance)}</span></li>)}</ul>}
-        </Card>
-        <Card title="ارسال اعلان" icon="megaphone">
+        </Card>}
+        {canDo("users:manage") && <Card title="ارسال اعلان" icon="megaphone">
           <textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={3} maxLength={300} aria-label="متن اعلان" placeholder="متن اعلان برای مشتری" className={TEXTAREA} />
           <div className="mt-3 flex justify-end"><AsyncButton onClick={async () => { await adminDetailApi.notifyUser(u.id, msg); setMsg(""); notify("اعلان ارسال شد", "megaphone"); }}><Icon name="send" size={16} /> ارسال</AsyncButton></div>
-        </Card>
+        </Card>}
         <Card title="تیم" icon="users">
           {s.team.members.length === 0 && s.team.memberOf.length === 0 ? <p className="text-sm text-white/55">عضو تیمی ندارد.</p> : <ul className="text-sm space-y-2">
             {s.team.members.map((m) => <li key={m.id} className="flex justify-between gap-2"><Link href={userHref(m.id)} className="hover:underline truncate">{m.name} <span className="text-white/50 text-xs" dir="ltr">{m.email}</span></Link><Badge>{m.role}</Badge></li>)}
@@ -124,6 +127,7 @@ function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void>
           </ul>}
         </Card>
       </div>
+      <UserHistoryCard uid={u.id} />
     </div>
   );
 }
@@ -186,11 +190,13 @@ const KINDS: Record<string, [string, string]> = {
   server: ["سرورهای ابری", "server"], hosting: ["هاست", "layers"], domain: ["دامنه‌ها", "globe"], app: ["اپ‌های گره اپ", "rocket"], db: ["پایگاه‌های داده گره اپ", "database"],
   builder: ["پروژه‌های بافت", "sparkles"], bucket: ["باکت‌های ذخیره‌سازی", "hard-drive"], mail: ["دامنه‌های ایمیل", "mail"], aikey: ["کلیدهای API هوش مصنوعی", "bot"], geo: ["Geo DNS", "radar"], inquiry: ["API استعلام", "fingerprint"],
 };
-async function runAction(r: ServiceRow, a: ServiceRow["actions"][number]) {
+/** server and hosting status changes and server deletion need a reason (audit log); the rest have their own flows */
+const needsReason = (r: ServiceRow, a: ServiceRow["actions"][number]) => (r.kind === "server" || r.kind === "hosting") && a !== "sync" && a !== "extend";
+async function runAction(r: ServiceRow, a: ServiceRow["actions"][number], reason = "") {
   const on = a === "suspend";
   switch (r.kind) {
-    case "server": return a === "sync" ? api.servers.sync(r.id) : a === "delete" ? api.servers.remove(r.id) : api.servers.setStatus(r.id, on ? "suspended" : "running");
-    case "hosting": return api.hosting.setStatus(r.id, on ? "suspended" : "active");
+    case "server": return a === "sync" ? api.servers.sync(r.id) : a === "delete" ? api.servers.remove(r.id, reason) : api.servers.setStatus(r.id, on ? "suspended" : "running", reason);
+    case "hosting": return api.hosting.setStatus(r.id, on ? "suspended" : "active", reason);
     case "app": case "db": return api.paas.adminSuspend(r.kind, r.id, on);
     case "bucket": return api.storage.adminSuspend(r.id, on);
     case "mail": return api.mail.adminDomain(r.id, { suspend: on });
@@ -201,7 +207,9 @@ async function runAction(r: ServiceRow, a: ServiceRow["actions"][number]) {
 const ACTION: Record<ServiceRow["actions"][number], [string, string]> = { suspend: ["تعلیق", "pause"], unsuspend: ["رفع تعلیق", "play"], delete: ["حذف", "trash-2"], extend: ["تمدید ۳۰ روز", "calendar-clock"], sync: ["همگام‌سازی از Virtualizor", "refresh-cw"] };
 
 function ServicesTab({ id }: { id: string }) {
-  const { notify } = useApp();
+  const { notify, prompt } = useApp();
+  const canDo = useCan();
+  const allowed = (a: ServiceRow["actions"][number]) => canDo(a === "delete" ? "services:terminate" : "services:manage");
   const t = useTab(useCallback(() => adminDetailApi.services(id), [id]));
   const d: UserServices | null = t.data;
   if (t.err) return <Failed text={t.err} />;
@@ -225,10 +233,18 @@ function ServicesTab({ id }: { id: string }) {
                   <summary className="cursor-pointer acc">تغییرات از Virtualizor ({fa(r.changes.length)})</summary>
                   <ul className="mt-1 space-y-0.5">{r.changes.map((c, i) => <li key={i}>{c.at} — {c.text}</li>)}</ul>
                 </details>}
-                {r.actions.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">
-                  {r.actions.map((a) => <AsyncButton key={a} className={BTN_G + BTN_SM + (a === "delete" || a === "suspend" ? " text-rose-200" : "")} danger={a === "delete"}
-                    confirmText={a === "delete" ? "«" + r.name + "» برای همیشه حذف شود؟" : a === "suspend" ? "«" + r.name + "» معلق شود؟" : undefined}
-                    onClick={async () => { await runAction(r, a); notify(ACTION[a][0] + " انجام شد"); await t.load(); }}><Icon name={ACTION[a][1]} size={14} /> {ACTION[a][0]}</AsyncButton>)}
+                {r.actions.some(allowed) && <div className="mt-2 flex flex-wrap gap-1.5">
+                  {r.actions.filter(allowed).map((a) => <AsyncButton key={a} className={BTN_G + BTN_SM + (a === "delete" || a === "suspend" ? " text-rose-200" : "")} danger={a === "delete"}
+                    confirmText={needsReason(r, a) ? undefined : a === "delete" ? "«" + r.name + "» برای همیشه حذف شود؟" : a === "suspend" ? "«" + r.name + "» معلق شود؟" : undefined}
+                    onClick={async () => {
+                      let why = "";
+                      if (needsReason(r, a)) {
+                        const v = await prompt("دلیل " + ACTION[a][0] + " «" + r.name + "»", { title: ACTION[a][0] + " سرویس", ok: ACTION[a][0], hint: a === "delete" ? "سرور در Virtualizor هم حذف می‌شود و برنمی‌گردد. اگر فقط باید از دسترس خارج شود، تعلیق را انتخاب کنید." : "دلیل در گزارش فعالیت و سابقهٔ این مشتری ثبت می‌شود." });
+                        if (v === null) return;
+                        why = v;
+                      }
+                      await runAction(r, a, why); notify(ACTION[a][0] + " انجام شد"); await t.load();
+                    }}><Icon name={ACTION[a][1]} size={14} /> {ACTION[a][0]}</AsyncButton>)}
                 </div>}
               </li>
             ))}

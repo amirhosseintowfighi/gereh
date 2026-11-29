@@ -10,7 +10,7 @@ import { faDate, faDateTime } from "@/lib/jalali";
 import { PERM_LEVELS, TEAM_SERVICES, type AccountExtrasView, type BillingExtrasView, type TeamRoleView } from "@/lib/vps-billing";
 import { baseRole, newRecoveryCodes, pushEndpointOk, vapidPublic } from "../account-extras";
 import { BUDGET_SERVICES, billingPolicy, creditForecast, LEVELS, monthSpend, POLICY_DEFAULTS, saveDoc, VPS_PRICE_DEFAULTS, vpsPrices } from "../billing-extras";
-import { actor, method, needStaff, needUser, type Ctx } from "../ctx";
+import { actor, method, needPerm, needStaff, needUser, type Ctx } from "../ctx";
 import {
   accountMeta, budgets, fwGroupServers, invoiceProfiles, invoices, pushSubscriptions, recoveryCodes, servers, subWallets, teamMemberRoles, teamMembers, teamRoles, users, vpsDisks, vpsIps, walletLinks, walletTransfers,
 } from "../db/schema";
@@ -175,12 +175,12 @@ export const walletRpc = {
     await logAudit(ctx.db, actor(ctx), "تغییر سطح حساب به " + level, uid, ctx.ip);
   }),
   "billing.adminLevels": method(z.tuple([]), async (ctx) => {
-    needStaff(ctx, "users");
+    needPerm(ctx, "users:view");
     const rows = await ctx.db.select({ userId: accountMeta.userId, level: accountMeta.level }).from(accountMeta);
     return Object.fromEntries(rows.map((r) => [r.userId, r.level])) as Record<string, keyof typeof LEVELS>;
   }),
   "billing.adminPrices": method(z.tuple([]), async (ctx) => {
-    needStaff(ctx, "products");
+    needPerm(ctx, "products:view");
     return { prices: await vpsPrices(ctx.db), policy: await billingPolicy(ctx.db) };
   }),
   "billing.adminSavePrices": method(z.tuple([z.object({ ip: money, diskGb: money, snapshotGb: money, packGb: z.number().int().min(1).max(100_000), packPrice: money, maxIps: z.number().int().min(0).max(64), maxDisks: z.number().int().min(0).max(16), maxDiskGb: z.number().int().min(1).max(100_000) })]), async (ctx, [p]) => {

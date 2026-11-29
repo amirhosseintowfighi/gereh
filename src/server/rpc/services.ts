@@ -2,10 +2,11 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_DOMAIN_YEARS } from "@/lib/catalog";
-import { actor, isStaff, method, needStaff, needUser, type Ctx } from "../ctx";
+import { needReason, reasonArg, staffAudit } from "../admin-ops";
+import { isStaff, method, needStaff, needUser, type Ctx } from "../ctx";
 import { domains, hosting, tlds } from "../db/schema";
 import { providers } from "../providers";
-import { fail, logActivity, logAudit, randomSecret } from "../util";
+import { fail, logActivity, randomSecret } from "../util";
 import { createInvoice } from "./billing";
 
 const id = z.string().max(40);
@@ -41,13 +42,17 @@ export const servicesRpc = {
     if (h.status === "suspended") fail("این هاست معلق است.");
     return (await providers()).hosting.sso(h);
   }),
-  "hosting.setStatus": method(z.tuple([id, z.enum(["active", "suspended"])]), async (ctx, [hid, status]) => {
+  "hosting.setStatus": method(z.tuple([id, z.enum(["active", "suspended"]), reasonArg.optional()]), async (ctx, [hid, status, raw]) => {
     needStaff(ctx, "services");
+    const reason = needReason(raw);
     const h = await ownHosting(ctx, hid);
+    if (h.status === status) return { changed: false };
     const p = (await providers()).hosting;
     if (status === "suspended") await p.suspend(h); else await p.unsuspend(h);
-    await ctx.db.update(hosting).set({ status }).where(eq(hosting.id, h.id));
-    await logAudit(ctx.db, actor(ctx), "تغییر وضعیت هاست به " + status, h.id, ctx.ip);
+    const r = await ctx.db.update(hosting).set({ status }).where(and(eq(hosting.id, h.id), eq(hosting.status, h.status))).returning({ id: hosting.id });
+    if (!r.length) return { changed: false };
+    await staffAudit(ctx.db, ctx, "تغییر وضعیت هاست به " + status, h.id, { entity: "hosting", reason, before: { status: h.status }, after: { status } });
+    return { changed: true };
   }),
   "hosting.renew": method(z.tuple([id, z.number().int().refine((m) => m === 1 || m === 12)]), async (ctx, [hid, months]) => {
     const h = await ownHosting(ctx, hid);

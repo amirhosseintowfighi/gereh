@@ -4,7 +4,8 @@ import { and, count, eq, notLike } from "drizzle-orm";
 import { z } from "zod";
 import { PLAN_NUMS, type Plan } from "@/lib/catalog";
 import { strength } from "@/lib/format";
-import { actor, isStaff, method, needStaff, needUser, type Ctx } from "../ctx";
+import { needReason, reasonArg, staffAudit } from "../admin-ops";
+import { actor, isStaff, method, needPerm, needStaff, needUser, type Ctx } from "../ctx";
 import { CRED_TTL_DAYS, dropCredential, pendingCredentials, pendingRow, stashCredential, type CredKind } from "../credentials";
 import { backups, firewallRules, osTemplates, plans, serverCredentials, servers, snapshots, users } from "../db/schema";
 import { sendEmail } from "../messaging";
@@ -122,8 +123,11 @@ export const serversRpc = {
     if (owner) await sendEmail(owner.email, "نصب مجدد " + s.name, "سیستم‌عامل " + tpl!.name + " روی " + s.name + " (" + s.ip + ") نصب شد.\nکاربر: " + loginUser(tpl!.name) + "\nرمز جدید: " + pass + "\nپس از ورود رمز را تغییر دهید.");
   }),
 
-  "servers.remove": method(z.tuple([id]), async (ctx, [sid]) => {
+  "servers.remove": method(z.tuple([id, reasonArg.optional()]), async (ctx, [sid, reason]) => {
     const s = await server(ctx, sid, { write: false });
+    // staff deleting a customer's server: a separate permission and a reason (the customer's own delete needs neither)
+    const byStaff = ctx.auth!.uid !== s.userId;
+    if (byStaff) { needPerm(ctx, "services:terminate"); needReason(reason); }
     // a paid order still being delivered is closed from Admin › undelivered orders (refund), not deleted
     if (s.status === "provisioning" && !s.vpsid) fail("این سفارش هنوز در حال آماده‌سازی است و حذف نمی‌شود؛ برای انصراف تیکت ثبت کنید.");
     if (s.status === "relayout") fail("دیسک‌های این سرور در حال بازسازی است؛ پس از پایان آن می‌توانید سرور را حذف کنید.", 409);
@@ -131,7 +135,7 @@ export const serversRpc = {
     await ctx.db.delete(servers).where(eq(servers.id, s.id));
     await cancelOpenRenewals(ctx.db, "server", s.id);
     await log(ctx, s, "trash-2", "حذف سرور " + s.name);
-    if (isStaff(ctx, "services") && ctx.auth!.uid !== s.userId) await logAudit(ctx.db, actor(ctx), "حذف سرور", s.id, ctx.ip);
+    if (byStaff) await staffAudit(ctx.db, ctx, "حذف سرور", s.id, { entity: "server", reason: reason?.trim(), before: { status: s.status, userId: s.userId, name: s.name, plan: s.plan }, after: null });
   }),
 
   "servers.toggleBackups": method(z.tuple([id]), async (ctx, [sid]) => {
@@ -185,13 +189,21 @@ export const serversRpc = {
     await addTask(ctx.db, s.id, "حذف قانون فایروال");
   }),
 
-  "servers.setStatus": method(z.tuple([id, z.enum(["running", "stopped", "suspended"])]), async (ctx, [sid, status]) => {
+  /** staff: suspend / lift a suspension, with a reason. Repeating the same change does nothing; the row only changes
+      if it still has the status this call read, so two staff (or two clicks) cannot both apply it. */
+  "servers.setStatus": method(z.tuple([id, z.enum(["running", "stopped", "suspended"]), reasonArg.optional()]), async (ctx, [sid, status, raw]) => {
     needStaff(ctx, "services");
+    const reason = needReason(raw);
     const s = await server(ctx, sid, { write: false });
+    if (s.status === status) return { changed: false };
+    if (!["running", "stopped", "suspended"].includes(s.status)) fail("وضعیت این سرور («" + s.status + "») از این‌جا قابل تغییر نیست؛ ابتدا تحویل یا همگام‌سازی آن را بررسی کنید.", 409);
     const v = await virt();
     if (s.vpsid) { if (status === "suspended") await v.suspend(s.vpsid); else if (s.status === "suspended") await v.unsuspend(s.vpsid); }
-    await ctx.db.update(servers).set({ status }).where(eq(servers.id, s.id));
-    await logAudit(ctx.db, actor(ctx), "تغییر وضعیت سرور به " + status, s.id, ctx.ip);
+    const r = await ctx.db.update(servers).set({ status }).where(and(eq(servers.id, s.id), eq(servers.status, s.status))).returning({ id: servers.id });
+    if (!r.length) return { changed: false };
+    await logActivity(ctx.db, s.userId, status === "suspended" ? "ban" : "circle-check", (status === "suspended" ? "تعلیق سرور " : "رفع تعلیق سرور ") + s.name + " توسط پشتیبانی", ctx.ip);
+    await staffAudit(ctx.db, ctx, "تغییر وضعیت سرور به " + status, s.id, { entity: "server", reason, before: { status: s.status }, after: { status } });
+    return { changed: true };
   }),
 
   "servers.setHostname": method(z.tuple([id, z.string().max(253)]), async (ctx, [sid, raw]) => {

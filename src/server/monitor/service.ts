@@ -16,7 +16,7 @@ import { faDateTime } from "@/lib/jalali";
 import { customAllows } from "../account-extras";
 import { refresh as advisorRefresh, apply as advisorApply } from "../advisor/service";
 import { platformSpend, tehranStarts } from "../ai/service";
-import { actor, needStaff, needUser, teamAllows, type Ctx } from "../ctx";
+import { actor, needPerm, needStaff, needUser, teamAllows, type Ctx } from "../ctx";
 import { advisorFindings, firewallRules, monitorIncidents, monitorScan, monitorSettings as settingsTable, notifications, notifyChannels, paasApps, servers, ticketMessages, tickets, users } from "../db/schema";
 import { enqueue } from "../jobs";
 import { AppError, fail, genPassword, logActivity, logAudit, nextId, rid } from "../util";
@@ -243,7 +243,7 @@ async function staffRow(ctx: Ctx, id: string) {
 
 /** open critical and abuse incidents across customers, abuse first */
 export async function adminIncidents(ctx: Ctx, limit = 100): Promise<MonitorAdminIncident[]> {
-  needStaff(ctx, "services");
+  needPerm(ctx, "services:view");
   const rows = (await ctx.db.select().from(monitorIncidents).where(and(inArray(monitorIncidents.status, [...LIVE]), sql`(${monitorIncidents.severity} = 'critical' or ${monitorIncidents.abuse})`))).sort(bySeverity).slice(0, limit);
   if (!rows.length) return [];
   const us = new Map((await ctx.db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, [...new Set(rows.map((r) => r.userId))]))).map((u) => [u.id, u]));
@@ -253,7 +253,7 @@ export async function adminIncidents(ctx: Ctx, limit = 100): Promise<MonitorAdmi
 }
 
 export async function adminStats(ctx: Ctx): Promise<MonitorAdminStats> {
-  needStaff(ctx, "services");
+  needPerm(ctx, "services:view");
   const since = new Date(Date.now() - 30 * DAY);
   const rows = await ctx.db.select({ detector: monitorIncidents.detector, status: monitorIncidents.status, severity: monitorIncidents.severity, abuse: monitorIncidents.abuse, feedback: monitorIncidents.feedback, startedAt: monitorIncidents.startedAt }).from(monitorIncidents).where(gte(monitorIncidents.startedAt, since));
   const live = await ctx.db.select({ severity: monitorIncidents.severity, abuse: monitorIncidents.abuse }).from(monitorIncidents).where(inArray(monitorIncidents.status, [...LIVE]));

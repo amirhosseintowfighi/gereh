@@ -10,7 +10,7 @@ import { fa } from "@/lib/format";
 import { faDateTime } from "@/lib/jalali";
 import { customAllows } from "../account-extras";
 import { platformSpend, tehranStarts } from "../ai/service";
-import { actor, needStaff, needUser, teamAllows, type Ctx } from "../ctx";
+import { actor, needPerm, needUser, teamAllows, type Ctx } from "../ctx";
 import type { DB } from "../db/client";
 import { advisorFindings, advisorState, aiUsage, paasApps, servers, storageBuckets, transactions, users } from "../db/schema";
 import { enqueue } from "../jobs";
@@ -247,7 +247,7 @@ export async function advisorWeekly(db: DB) {
 
 /* ---------------- admin ---------------- */
 export async function adminStats(ctx: Ctx): Promise<AdvisorAdminStats> {
-  needStaff(ctx, "reports");
+  needPerm(ctx, "reports:view");
   const rows = await ctx.db.select({ rule: advisorFindings.rule, status: advisorFindings.status, userId: advisorFindings.userId, saving: advisorFindings.saving }).from(advisorFindings);
   const open = rows.filter((r) => r.status === "open"), applied = rows.filter((r) => r.status === "applied");
   const rules = [...new Set(open.map((r) => r.rule))] as AdvisorRule[];

@@ -9,7 +9,7 @@ import {
 } from "@/lib/domains";
 import { fa, toman } from "@/lib/format";
 import { faDateTime } from "@/lib/jalali";
-import { actor, method, needStaff, needUser, type Ctx } from "../ctx";
+import { actor, method, needPerm, needStaff, needUser, type Ctx } from "../ctx";
 import { cdnRules, cdnSettings, dnsRecords, domainAlerts, domainContacts, domainExtras, domains, domainTransfers, tlds, users } from "../db/schema";
 import { cdnDriver, edgeIps } from "../domains/cdn";
 import { applyRecords, cdnConfig, cdnSpec, completeTransfer, debit, originOf, refund, suggestRecords, type DomainRow } from "../domains/service";
@@ -397,7 +397,7 @@ export const domainsRpc = {
 
   /* ---------- staff ---------- */
   "domains.adminTransfers": method(z.tuple([]), async (ctx) => {
-    needStaff(ctx, "services");
+    needPerm(ctx, "services:view");
     const rows = await ctx.db.select({ t: domainTransfers, name: users.name }).from(domainTransfers).innerJoin(users, eq(users.id, domainTransfers.userId)).orderBy(desc(domainTransfers.createdAt)).limit(300);
     return rows.map((r) => transferView(r.t, r.name));
   }),

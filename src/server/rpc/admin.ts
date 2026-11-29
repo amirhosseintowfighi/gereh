@@ -1,18 +1,22 @@
 import "server-only";
-import { and, count, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Plan } from "@/lib/catalog";
 import { EMAIL_RE, PHONE_RE, toEnDigits } from "@/lib/format";
 import { faDateTime, parseJalali } from "@/lib/jalali";
-import { actor, method, needStaff } from "../ctx";
-import { announcements, coupons, incidents, incidentUpdates, kv, nodes, osTemplates, planMap, plans, servers, tlds, transactions, users, virtLog } from "../db/schema";
+import { isStaffRole, ROLE_BY_LABEL, roleLabel } from "@/lib/rbac";
+import type { StaffRole } from "@/lib/types";
+import { claimOp, needReason, opKey, reasonArg, staffAudit } from "../admin-ops";
+import { actor, method, needPerm, needStaff, type Ctx } from "../ctx";
+import type { Tx } from "../db/client";
+import { announcements, coupons, incidents, incidentUpdates, kv, nodes, osTemplates, planMap, plans, servers, sessions, tlds, transactions, users, virtLog } from "../db/schema";
 import { getLocations, saveLocations } from "../locations";
 import { COMPONENTS } from "../status";
 import { enqueue } from "../jobs";
 import { sendEmail } from "../messaging";
 import { hashPassword } from "../password";
 import { seal } from "../secrets";
-import { getSettings, getVirt, STAFF_ROLE_BY_LABEL } from "../state";
+import { getSettings, getVirt } from "../state";
 import { fail, genPassword, logAudit, notify, randomSecret, rid } from "../util";
 import { resetVirt, virt, VirtualizorDriver } from "../virt/driver";
 import { normalizeHost } from "../virt/virtualizor";
@@ -22,29 +26,61 @@ const id = z.string().max(40);
 const money = z.number().int().min(0).max(10_000_000_000);
 const refCode = () => randomSecret(8, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
 
+/** a role by id ("support") or by its label («پشتیبانی فنی»); anything else is refused */
+function staffRoleArg(raw: string): StaffRole {
+  const r = isStaffRole(raw) ? raw : ROLE_BY_LABEL[raw];
+  if (!r) fail("نقش نامعتبر است.");
+  return r!;
+}
+async function staffRow(ctx: Ctx, sid: string) {
+  const [t] = await ctx.db.select({ id: users.id, email: users.email, staffRole: users.staffRole, status: users.status }).from(users).where(and(eq(users.id, sid), eq(users.role, "admin")));
+  if (!t) fail("مدیر پیدا نشد.", 404);
+  return t!;
+}
+/** at least one active owner must remain besides `leaving` (rows locked so two removals cannot race past it) */
+async function keepAnOwner(tx: Tx, leaving: string) {
+  const owners = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.staffRole, "owner"), eq(users.status, "active"))).for("update");
+  if (!owners.some((o) => o.id !== leaving)) fail("حداقل یک مدیر کل فعال باید باقی بماند.");
+}
+
 export const adminRpc = {
-  "admin.updateUser": method(z.tuple([id, z.object({ status: z.enum(["active", "pending", "suspended"]).optional(), kyc: z.enum(["verified", "pending", "none"]).optional() })]), async (ctx, [uid, patch]) => {
-    needStaff(ctx, "users");
-    const [u] = await ctx.db.update(users).set(patch).where(and(eq(users.id, uid), eq(users.role, "user"))).returning({ id: users.id });
-    if (!u) fail("کاربر پیدا نشد.", 404);
-    if (patch.kyc === "verified") await notify(ctx.db, uid, "fingerprint", "احراز هویت شما تأیید شد");
-    await logAudit(ctx.db, actor(ctx), "ویرایش کاربر " + Object.entries(patch).map(([k, v]) => k + "=" + v).join(","), uid, ctx.ip);
+  "admin.updateUser": method(z.tuple([id, z.object({ status: z.enum(["active", "pending", "suspended"]).optional(), kyc: z.enum(["verified", "pending", "none"]).optional() }).strict(), reasonArg.optional()]), async (ctx, [uid, patch, reason]) => {
+    needPerm(ctx, "users:manage");
+    if (patch.status === "suspended") needReason(reason);
+    const [prev] = await ctx.db.select({ status: users.status, kyc: users.kyc }).from(users).where(and(eq(users.id, uid), eq(users.role, "user")));
+    if (!prev) fail("کاربر پیدا نشد.", 404);
+    const changed = Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined && prev![k as keyof typeof prev] !== v));
+    if (!Object.keys(changed).length) return { changed: false };
+    // the previous value is part of the condition, so two staff editing at once cannot both "win" silently
+    const [u] = await ctx.db.update(users).set(changed).where(and(eq(users.id, uid), eq(users.role, "user"), eq(users.status, prev!.status), eq(users.kyc, prev!.kyc))).returning({ id: users.id });
+    if (!u) fail("این حساب هم‌زمان توسط مدیر دیگری تغییر کرد؛ صفحه را تازه کنید.", 409);
+    if (changed.kyc === "verified") await notify(ctx.db, uid, "fingerprint", "احراز هویت شما تأیید شد");
+    if (changed.status === "suspended") await ctx.db.delete(sessions).where(eq(sessions.userId, uid));
+    await staffAudit(ctx.db, ctx, "ویرایش کاربر " + Object.entries(changed).map(([k, v]) => k + "=" + v).join(","), uid, { entity: "user", reason: reason?.trim(), before: Object.fromEntries(Object.keys(changed).map((k) => [k, prev![k as keyof typeof prev]])), after: changed });
+    return { changed: true };
   }),
 
-  "admin.adjustBalance": method(z.tuple([id, z.number().int().safe(), z.string().max(200)]), async (ctx, [uid, amount, reason]) => {
-    needStaff(ctx, "billing");
+  /** manual wallet correction: its own permission, a reason, and an idempotency key (a double click credits once) */
+  "admin.adjustBalance": method(z.tuple([id, z.number().int().safe().min(-10_000_000_000).max(10_000_000_000), reasonArg, opKey]), async (ctx, [uid, amount, raw, key]) => {
+    needPerm(ctx, "billing:adjust");
     if (!amount) fail("مبلغ معتبر وارد کنید.");
-    if (!reason.trim()) fail("دلیل را بنویسید.");
-    await ctx.db.transaction(async (tx) => {
-      const [u] = await tx.update(users).set({ balance: sql`${users.balance} + ${amount}` }).where(and(eq(users.id, uid), sql`${users.balance} + ${amount} >= 0`)).returning({ id: users.id });
-      if (!u) fail("موجودی نمی‌تواند منفی شود.");
-      await tx.insert(transactions).values({ id: rid("TX"), userId: uid, type: amount > 0 ? "topup" : "payment", amount, method: "اصلاح دستی", desc: reason.trim() });
+    const reason = needReason(raw);
+    const r = await ctx.db.transaction(async (tx) => {
+      if (!(await claimOp(tx, ctx, key, "adjustBalance"))) return null;
+      const [before] = await tx.select({ balance: users.balance }).from(users).where(and(eq(users.id, uid), eq(users.role, "user"))).for("update");
+      if (!before) fail("کاربر پیدا نشد.", 404);
+      if (before!.balance + amount < 0) fail("موجودی نمی‌تواند منفی شود.");
+      const [u] = await tx.update(users).set({ balance: sql`${users.balance} + ${amount}` }).where(eq(users.id, uid)).returning({ balance: users.balance });
+      const txId = rid("TX");
+      await tx.insert(transactions).values({ id: txId, userId: uid, type: amount > 0 ? "topup" : "payment", amount, method: "اصلاح دستی", desc: reason });
+      await staffAudit(tx, ctx, "تغییر موجودی " + amount.toLocaleString("fa-IR") + " تومان", uid, { entity: "wallet", reason, before: { balance: before!.balance }, after: { balance: u.balance, transaction: txId } });
+      return { balance: u.balance, duplicate: false };
     });
-    await logAudit(ctx.db, actor(ctx), "تغییر موجودی " + amount.toLocaleString("fa-IR") + " تومان (" + reason.trim() + ")", uid, ctx.ip);
+    return r ?? { duplicate: true };
   }),
 
-  "admin.createUser": method(z.tuple([z.object({ name: z.string().max(80), email: z.string().max(120), phone: z.string().max(20) })]), async (ctx, [u]) => {
-    needStaff(ctx, "users");
+  "admin.createUser": method(z.tuple([z.object({ name: z.string().max(80), email: z.string().max(120), phone: z.string().max(20) }).strict()]), async (ctx, [u]) => {
+    needPerm(ctx, "users:manage");
     const v = { name: u.name.trim(), email: u.email.trim().toLowerCase(), phone: toEnDigits(u.phone.trim()) };
     if (v.name.length < 2 || !EMAIL_RE.test(v.email)) fail("نام و ایمیل معتبر لازم است.");
     if (v.phone && !PHONE_RE.test(v.phone)) fail("شماره موبایل معتبر نیست.");
@@ -53,7 +89,7 @@ export const adminRpc = {
     const pass = genPassword();
     await ctx.db.insert(users).values({ id: rid("u"), ...v, passwordHash: await hashPassword(pass), referralCode: refCode() });
     await sendEmail(v.email, "حساب گره شما ساخته شد", "سلام " + v.name + "،\nحساب شما در گره ساخته شد.\nایمیل: " + v.email + "\nرمز موقت: " + pass + "\nپس از ورود رمز را تغییر دهید.");
-    await logAudit(ctx.db, actor(ctx), "ساخت کاربر", v.email, ctx.ip);
+    await staffAudit(ctx.db, ctx, "ساخت کاربر", v.email, { entity: "user" });
   }),
 
   "admin.updatePlan": method(z.tuple([z.enum(["cloud", "metal", "hosting"]), id, z.object({ name: z.string().max(60).optional(), price: money.optional(), popular: z.boolean().optional(), active: z.boolean().optional() })]), async (ctx, [kind, pid, patch]) => {
@@ -336,35 +372,71 @@ export const adminRpc = {
     await logAudit(ctx.db, actor(ctx), "حذف رخداد", iid, ctx.ip);
   }),
 
-  "admin.addStaff": method(z.tuple([z.object({ name: z.string().max(80), email: z.string().max(120), role: z.string().max(40) })]), async (ctx, [s]) => {
-    needStaff(ctx, "staff");
+  /** a new staff account (never an existing customer's account: staff and customer data stay apart) */
+  "admin.addStaff": method(z.tuple([z.object({ name: z.string().max(80), email: z.string().max(120), role: z.string().max(40) }).strict()]), async (ctx, [s]) => {
+    const a = needPerm(ctx, "staff:manage");
     const email = s.email.trim().toLowerCase();
     if (s.name.trim().length < 2) fail("نام و ایمیل لازم است.");
     if (!EMAIL_RE.test(email)) fail("ایمیل معتبر نیست.");
-    const role = STAFF_ROLE_BY_LABEL[s.role] as "owner" | "support" | "finance" | "sales" | "viewer" | undefined;
-    if (!role) fail("نقش نامعتبر است.");
-    const [ex] = await ctx.db.select().from(users).where(eq(sql`lower(${users.email})`, email));
-    if (ex) {
-      await ctx.db.update(users).set({ role: "admin", staffRole: role }).where(eq(users.id, ex.id));
-    } else {
-      const pass = genPassword();
-      await ctx.db.insert(users).values({ id: rid("st"), name: s.name.trim(), email, role: "admin", staffRole: role, passwordHash: await hashPassword(pass), kyc: "verified", referralCode: refCode() });
-      await sendEmail(email, "دسترسی مدیریت گره", "سلام " + s.name.trim() + "،\nبرای شما دسترسی «" + s.role + "» در پنل مدیریت گره ساخته شد.\nرمز موقت: " + pass + "\nپس از ورود رمز را تغییر دهید.");
-    }
-    await logAudit(ctx.db, actor(ctx), "افزودن مدیر (" + s.role + ")", email, ctx.ip);
+    const role = staffRoleArg(s.role);
+    if (role === "owner" && a.user.staffRole !== "owner") fail("فقط مدیر کل می‌تواند مدیر کل اضافه کند.", 403);
+    const [ex] = await ctx.db.select({ id: users.id, role: users.role }).from(users).where(eq(sql`lower(${users.email})`, email));
+    if (ex?.role === "admin") fail("این شخص قبلاً مدیر است؛ نقشش را از فهرست مدیران تغییر دهید.");
+    if (ex) fail("این ایمیل متعلق به یک حساب مشتری است. برای دسترسی مدیریت از ایمیل جداگانه استفاده کنید.");
+    const pass = genPassword();
+    const sid = rid("st");
+    await ctx.db.insert(users).values({ id: sid, name: s.name.trim(), email, role: "admin", staffRole: role, passwordHash: await hashPassword(pass), kyc: "verified", referralCode: refCode() });
+    await sendEmail(email, "دسترسی مدیریت گره", "سلام " + s.name.trim() + "،\nبرای شما دسترسی «" + roleLabel(role) + "» در پنل مدیریت گره ساخته شد.\nرمز موقت: " + pass + "\nپس از ورود رمز را تغییر دهید و ورود دومرحله‌ای را فعال کنید.");
+    await staffAudit(ctx.db, ctx, "افزودن مدیر (" + roleLabel(role) + ")", sid, { entity: "staff", after: { email, role } });
+    return sid;
   }),
-  "admin.removeStaff": method(z.tuple([id]), async (ctx, [sid]) => {
-    const a = needStaff(ctx, "staff");
+
+  /** changes a staff member's role; their sessions end so the new permissions apply at the next sign-in */
+  "admin.setStaffRole": method(z.tuple([id, z.string().max(40), reasonArg.optional()]), async (ctx, [sid, raw, reason]) => {
+    const a = needPerm(ctx, "staff:manage");
+    const role = staffRoleArg(raw);
+    if (sid === a.user.id) fail("نقش خودتان را نمی‌توانید تغییر دهید.");
+    const target = await staffRow(ctx, sid);
+    if ((role === "owner" || target.staffRole === "owner") && a.user.staffRole !== "owner") fail("فقط مدیر کل می‌تواند نقش مدیر کل را بدهد یا بگیرد.", 403);
+    if (target.staffRole === role) return { changed: false };
+    await ctx.db.transaction(async (tx) => {
+      if (target.staffRole === "owner") await keepAnOwner(tx, sid);
+      const r = await tx.update(users).set({ staffRole: role }).where(and(eq(users.id, sid), eq(users.role, "admin"), target.staffRole ? eq(users.staffRole, target.staffRole) : isNull(users.staffRole))).returning({ id: users.id });
+      if (!r.length) fail("نقش این مدیر هم‌زمان تغییر کرد؛ صفحه را تازه کنید.", 409);
+      await tx.delete(sessions).where(eq(sessions.userId, sid));
+      await staffAudit(tx, ctx, "تغییر نقش مدیر به " + roleLabel(role), sid, { entity: "staff", reason: reason?.trim(), before: { role: target.staffRole }, after: { role } });
+    });
+    return { changed: true };
+  }),
+
+  /** disables (or re-enables) a staff account without deleting it; disabling ends every session at once */
+  "admin.setStaffActive": method(z.tuple([id, z.boolean(), reasonArg.optional()]), async (ctx, [sid, active, reason]) => {
+    const a = needPerm(ctx, "staff:manage");
+    if (sid === a.user.id) fail("حساب خودتان را نمی‌توانید غیرفعال کنید.");
+    const target = await staffRow(ctx, sid);
+    if (target.staffRole === "owner" && a.user.staffRole !== "owner") fail("فقط مدیر کل می‌تواند مدیر کل را غیرفعال کند.", 403);
+    const next = active ? "active" : "suspended";
+    if (target.status === next) return { changed: false };
+    if (!active) needReason(reason);
+    await ctx.db.transaction(async (tx) => {
+      if (!active && target.staffRole === "owner") await keepAnOwner(tx, sid);
+      await tx.update(users).set({ status: next }).where(and(eq(users.id, sid), eq(users.role, "admin")));
+      if (!active) await tx.delete(sessions).where(eq(sessions.userId, sid));
+      await staffAudit(tx, ctx, active ? "فعال‌سازی دوباره مدیر" : "غیرفعال کردن مدیر", sid, { entity: "staff", reason: reason?.trim(), before: { status: target.status }, after: { status: next } });
+    });
+    return { changed: true };
+  }),
+
+  "admin.removeStaff": method(z.tuple([id, reasonArg.optional()]), async (ctx, [sid, reason]) => {
+    const a = needPerm(ctx, "staff:manage");
     if (sid === a.user.id) fail("نمی‌توانید دسترسی خودتان را حذف کنید.");
-    const [target] = await ctx.db.select().from(users).where(and(eq(users.id, sid), eq(users.role, "admin")));
-    if (!target) fail("مدیر پیدا نشد.", 404);
-    if (target!.staffRole === "owner") {
-      const [{ n }] = await ctx.db.select({ n: count() }).from(users).where(and(eq(users.role, "admin"), eq(users.staffRole, "owner")));
-      if (n <= 1) fail("حداقل یک مدیر کل باید باقی بماند.");
-    }
-    await ctx.db.update(users).set({ role: "user", staffRole: null }).where(eq(users.id, sid));
-    const { sessions } = await import("../db/schema");
-    await ctx.db.delete(sessions).where(eq(sessions.userId, sid));
-    await logAudit(ctx.db, actor(ctx), "حذف مدیر", target!.email, ctx.ip);
+    const target = await staffRow(ctx, sid);
+    if (target.staffRole === "owner" && a.user.staffRole !== "owner") fail("فقط مدیر کل می‌تواند مدیر کل را حذف کند.", 403);
+    await ctx.db.transaction(async (tx) => {
+      if (target.staffRole === "owner") await keepAnOwner(tx, sid);
+      await tx.update(users).set({ role: "user", staffRole: null }).where(eq(users.id, sid));
+      await tx.delete(sessions).where(eq(sessions.userId, sid));
+      await staffAudit(tx, ctx, "حذف مدیر", sid, { entity: "staff", reason: reason?.trim(), before: { email: target.email, role: target.staffRole }, after: { role: null } });
+    });
   }),
 };

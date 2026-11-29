@@ -4,10 +4,11 @@
    delivery, suspend, wallet credit/debit, ticket replies) are only proposed and run after the staff member confirms
    them, each with an audit line "via assistant" (./confirm.ts). Never a password, key or token in a result. */
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { ToolRisk } from "@/lib/assistant";
 import { fa, toEnDigits } from "@/lib/format";
-import { isStaff, type Ctx } from "../ctx";
+import { hasPerm, type Ctx } from "../ctx";
 import { hosting, jobs, servers, tickets, users, vpsIps } from "../db/schema";
 import { abuseForStaff } from "../monitor/service";
 import { listUndelivered } from "../provisioning";
@@ -45,12 +46,12 @@ async function undelivered(ctx: Ctx, key: unknown) {
 
 const READ: AssistantTool[] = [
   { name: "search_customers", description: "Searches customers and their resources by name, email, phone, user id, invoice id, server IP/hostname/id, domain or hosting. Returns matches with the owning user id.",
-    inputSchema: { type: "object", properties: { query: str("Text to search, at least 2 characters") }, required: ["query"] }, areas: ["users", "services", "billing"], perm: "admin.search", risk: fixed("read"),
+    inputSchema: { type: "object", properties: { query: str("Text to search, at least 2 characters") }, required: ["query"] }, areas: ["users:view", "services:view", "billing:view"], perm: "admin.search", risk: fixed("read"),
     label: async (_c, a) => "در حال جست‌وجوی «" + S(a.query).slice(0, 40) + "»…",
     run: async (ctx, a) => ({ hits: (await rpc<{ kind: string; label: string; sub: string; userId: string }[]>(ctx, "admin.search", S(a.query).slice(0, 120))).map((h) => ({ kind: h.kind, label: h.label, detail: h.sub, user_id: h.userId })) }),
     brief: (o) => { const h = (o as { hits: unknown[] }).hits; return h.length ? fa(h.length) + " نتیجه" : "نتیجه‌ای پیدا نشد."; } },
   { name: "customer_360", description: "One customer's full picture: profile, status, KYC, wallet balance and burn forecast, level, team, last login, counts, flags and every service with its status.",
-    inputSchema: { type: "object", properties: { user: str("User id (u…) or email") }, required: ["user"] }, areas: ["users"], perm: "admin.userDetail", risk: fixed("read"),
+    inputSchema: { type: "object", properties: { user: str("User id (u…) or email") }, required: ["user"] }, areas: ["users:view"], perm: "admin.userDetail", risk: fixed("read"),
     label: L("در حال خواندن پرونده مشتری…"),
     run: async (ctx, a) => {
       const u = await customerOf(ctx, a.user);
@@ -62,16 +63,16 @@ const READ: AssistantTool[] = [
     },
     brief: (o) => { const x = o as { user: { name?: string; balance?: number }; services: unknown[] }; return S(x.user.name) + "، موجودی " + toman(Number(x.user.balance) || 0) + "، " + fa(x.services.length) + " سرویس"; } },
   { name: "abuse_incidents", description: "Smart monitoring («پایش هوشمند») across customers: open critical and abuse incidents (outbound DDoS/spam that can get the platform's IPs blacklisted, crypto miners, attacks), abuse first, with the customer, the resource and its status, the evidence and the staff actions already taken. Suspending or contacting the customer is done on /admin/monitor.",
-    inputSchema: { type: "object", properties: {} }, areas: ["services"], perm: "monitor.adminIncidents", risk: fixed("read"), label: L("در حال خواندن رخدادهای سوءاستفاده…"),
+    inputSchema: { type: "object", properties: {} }, areas: ["services:view"], perm: "monitor.adminIncidents", risk: fixed("read"), label: L("در حال خواندن رخدادهای سوءاستفاده…"),
     run: (ctx) => abuseForStaff(ctx),
     brief: (o) => { const r = (o as { incidents: { abuse: boolean }[] }).incidents; return r.length ? fa(r.length) + " رخداد بحرانی (" + fa(r.filter((x) => x.abuse).length) + " سوءاستفاده)" : "رخداد بحرانی بازی نیست."; } },
   { name: "undelivered_orders", description: "Paid order lines not yet delivered (servers, hosting, domains, IPs): customer, item, stage (queued, retrying, stuck, failed, building), attempts and the first line of the last error. order_key is used by retry_delivery and manual_deliver.",
-    inputSchema: { type: "object", properties: {} }, areas: ["services"], perm: "provisioning.list", risk: fixed("read"), label: L("در حال خواندن سفارش‌های تحویل‌نشده…"),
+    inputSchema: { type: "object", properties: {} }, areas: ["services:view"], perm: "provisioning.list", risk: fixed("read"), label: L("در حال خواندن سفارش‌های تحویل‌نشده…"),
     run: async (ctx) => ({ orders: (await rpc<{ key: string; kind: string; userId: string; userName: string; email: string; item: string; amount: number; stage: string; attempts: number; ageMin: number; error: string; serverId: string | null }[]>(ctx, "provisioning.list"))
       .map((u) => ({ order_key: u.key, kind: u.kind, customer: u.userName + " <" + u.email + ">", user_id: u.userId, item: u.item, amount_toman: u.amount, stage: u.stage, attempts: u.attempts, age_minutes: u.ageMin, error: scrub(firstLine(u.error)), server_id: u.serverId })) }),
     brief: (o) => { const r = (o as { orders: { stage: string }[] }).orders; return r.length ? fa(r.length) + " سفارش تحویل‌نشده (" + fa(r.filter((x) => x.stage === "failed" || x.stage === "stuck").length) + " ناموفق یا گیرکرده)" : "همه سفارش‌ها تحویل شده‌اند."; } },
   { name: "failed_jobs", description: "Background jobs that failed or are retrying after an error in the last N hours (default 24): counts by job type and the newest ones with the first line of their error. Payloads are never shown.",
-    inputSchema: { type: "object", properties: { hours: { type: "integer", description: "Look-back window in hours (1–168, default 24)" } } }, areas: ["services"], perm: "admin.jobs", risk: fixed("read"), label: L("در حال خواندن کارهای ناموفق…"),
+    inputSchema: { type: "object", properties: { hours: { type: "integer", description: "Look-back window in hours (1–168, default 24)" } } }, areas: ["services:view"], perm: "admin.jobs", risk: fixed("read"), label: L("در حال خواندن کارهای ناموفق…"),
     run: async (ctx, a) => {
       const hours = Math.min(168, Math.max(1, Math.floor(Number(a.hours) || 24)));
       const since = new Date(Date.now() - hours * 3600_000);
@@ -86,14 +87,14 @@ const READ: AssistantTool[] = [
     },
     brief: (o) => { const x = o as { total: number; hours: number; by_type: { type: string }[] }; return x.total ? fa(x.total) + " کار ناموفق یا در تلاش دوباره در " + fa(x.hours) + " ساعت اخیر (" + x.by_type.slice(0, 3).map((t) => t.type).join("، ") + ")" : "در " + fa(x.hours) + " ساعت اخیر کار ناموفقی نیست."; } },
   { name: "sales_summary", description: "Sales and revenue for the last N Jalali months (default 1 = this month): paid invoices, net, VAT, gross, refunds, top-ups, online payments, new customers per month, plus categories, top customers, gateways and outstanding invoices.",
-    inputSchema: { type: "object", properties: { months: { type: "integer", description: "Months back including this one (1–12, default 1)" } } }, areas: ["reports"], perm: "admin.reports", risk: fixed("read"), label: L("در حال محاسبه گزارش فروش…"),
+    inputSchema: { type: "object", properties: { months: { type: "integer", description: "Months back including this one (1–12, default 1)" } } }, areas: ["reports:view"], perm: "admin.reports", risk: fixed("read"), label: L("در حال محاسبه گزارش فروش…"),
     run: async (ctx, a) => {
       const r = await financeReport(ctx.db, Math.min(12, Math.max(1, Math.floor(Number(a.months) || 1))));
       return { months: r.months, totals: r.totals, categories: r.categories.slice(0, 8), top_customers: r.topCustomers.slice(0, 5), gateways: r.gateways, outstanding: r.outstanding };
     },
     brief: (o) => { const x = o as { totals: { gross: number; invoices: number } }; return "فروش " + toman(x.totals.gross) + " در " + fa(x.totals.invoices) + " صورتحساب"; } },
   { name: "open_tickets", description: "Tickets waiting for staff (open or with a new customer reply), oldest first: id, subject, customer, department, priority, status and how long they have waited.",
-    inputSchema: { type: "object", properties: {} }, areas: ["tickets"], perm: "admin.tickets", risk: fixed("read"), label: L("در حال خواندن تیکت‌های باز…"),
+    inputSchema: { type: "object", properties: {} }, areas: ["tickets:view"], perm: "admin.tickets", risk: fixed("read"), label: L("در حال خواندن تیکت‌های باز…"),
     run: async (ctx) => {
       const rows = await ctx.db.select({ id: tickets.id, subject: tickets.subject, dept: tickets.dept, priority: tickets.priority, status: tickets.status, updatedAt: tickets.updatedAt, name: users.name, email: users.email })
         .from(tickets).innerJoin(users, eq(users.id, tickets.userId)).where(inArray(tickets.status, ["open", "customer-reply"])).orderBy(tickets.updatedAt);
@@ -101,7 +102,7 @@ const READ: AssistantTool[] = [
     },
     brief: (o) => { const n = (o as { count: number }).count; return n ? fa(n) + " تیکت در انتظار پاسخ" : "تیکت بازی نیست."; } },
   { name: "server_details", description: "A cloud server by id (srv-…), IPv4/IPv6, hostname or name: owner, status, plan and resources, location, Virtualizor vpsid, billing and the first line of any delivery error.",
-    inputSchema: { type: "object", properties: { server: str("Server id, IP, hostname or name") }, required: ["server"] }, areas: ["services"], perm: "servers.get", risk: fixed("read"),
+    inputSchema: { type: "object", properties: { server: str("Server id, IP, hostname or name") }, required: ["server"] }, areas: ["services:view"], perm: "servers.get", risk: fixed("read"),
     label: async (_c, a) => "در حال خواندن سرور " + S(a.server).slice(0, 60) + "…",
     run: async (ctx, a) => {
       const s = await serverOf(ctx, a.server);
@@ -135,10 +136,11 @@ const DANGER: AssistantTool[] = [
     run: async (ctx, a) => ({ server_id: await rpc<string>(ctx, "provisioning.deliverServer", S(a.order_key), { vpsid: Math.floor(Number(a.vpsid)), note: (S(a.note) || "تحویل دستی با دستیار گره").slice(0, 300) }) }),
     brief: (o) => "سرور " + S((o as Json).server_id) + " تحویل شد." },
   { name: "set_service_status", description: "Suspends or unsuspends a customer's cloud server or hosting. Needs confirmation.",
-    inputSchema: { type: "object", properties: { kind: str("server or hosting", { enum: ["server", "hosting"] }), id: str("Server id (srv-…) or hosting id"), action: str("suspend or unsuspend", { enum: ["suspend", "unsuspend"] }) }, required: ["kind", "id", "action"] },
+    inputSchema: { type: "object", properties: { kind: str("server or hosting", { enum: ["server", "hosting"] }), id: str("Server id (srv-…) or hosting id"), action: str("suspend or unsuspend", { enum: ["suspend", "unsuspend"] }), reason: str("Why (required; recorded in the audit log and the customer's history)") }, required: ["kind", "id", "action", "reason"] },
     areas: ["services"], perm: "servers.setStatus", risk: fixed("danger"), label: async (_c, a) => (a.action === "unsuspend" ? "رفع تعلیق " : "تعلیق ") + S(a.id) + "…",
     quote: async (c, a) => {
       if (a.action !== "suspend" && a.action !== "unsuspend") fail("اقدام باید suspend یا unsuspend باشد.");
+      if (S(a.reason).trim().length < 3) fail("دلیل تعلیق یا رفع تعلیق لازم است.");
       const on = a.action === "suspend";
       if (a.kind === "hosting") {
         const [h] = await c.db.select().from(hosting).where(eq(hosting.id, S(a.id)));
@@ -154,14 +156,15 @@ const DANGER: AssistantTool[] = [
     },
     run: async (ctx, a) => {
       const on = a.action === "suspend";
-      if (a.kind === "hosting") await rpc(ctx, "hosting.setStatus", S(a.id), on ? "suspended" : "active");
-      else await rpc(ctx, "servers.setStatus", (await serverOf(ctx, a.id)).id, on ? "suspended" : "running");
+      const why = S(a.reason).trim().slice(0, 280) + " (دستیار گره)";
+      if (a.kind === "hosting") await rpc(ctx, "hosting.setStatus", S(a.id), on ? "suspended" : "active", why);
+      else await rpc(ctx, "servers.setStatus", (await serverOf(ctx, a.id)).id, on ? "suspended" : "running", why);
       return { ok: true };
     },
     brief: (_o, a) => (a.action === "suspend" ? "سرویس معلق شد." : "تعلیق سرویس برداشته شد.") },
   { name: "adjust_wallet", description: "Credits (positive amount) or debits (negative amount) a customer's main wallet in Toman, with a required reason that is recorded in the transaction and the audit log. Needs confirmation.",
     inputSchema: { type: "object", properties: { user: str("User id or email"), amount: { type: "integer", description: "Toman; positive credits, negative debits" }, reason: str("Why (required, shown in the customer's transactions)") }, required: ["user", "amount", "reason"] },
-    areas: ["billing"], perm: "admin.adjustBalance", risk: fixed("danger"), label: L("آماده‌سازی تغییر موجودی کیف پول…"),
+    areas: ["billing:adjust"], perm: "admin.adjustBalance", risk: fixed("danger"), label: L("آماده‌سازی تغییر موجودی کیف پول…"),
     quote: async (c, a) => {
       const u = await customerOf(c, a.user);
       if (u.id === c.auth!.user.id) fail("موجودی کیف پول خودتان را نمی‌توانید تغییر دهید.", 403);
@@ -176,7 +179,8 @@ const DANGER: AssistantTool[] = [
       const u = await customerOf(ctx, a.user);
       if (u.id === ctx.auth!.user.id) fail("موجودی کیف پول خودتان را نمی‌توانید تغییر دهید.", 403);
       const amount = Math.trunc(Number(a.amount));
-      await rpc(ctx, "admin.adjustBalance", u.id, amount, (S(a.reason).trim().slice(0, 170) + " (دستیار گره)"));
+      // a confirmed card runs once; the key makes the RPC itself apply once even if the request is retried
+      await rpc(ctx, "admin.adjustBalance", u.id, amount, (S(a.reason).trim().slice(0, 170) + " (دستیار گره)"), "as-" + randomUUID());
       const [after] = await ctx.db.select({ balance: users.balance }).from(users).where(eq(users.id, u.id));
       return { user_id: u.id, amount_toman: amount, balance_toman: after?.balance ?? null };
     },
@@ -201,7 +205,7 @@ export const staffToolByName = (name: string) => STAFF_TOOLS.find((t) => t.name 
 /** staff in their own session (never while viewing a customer's panel) with a role that covers one of the tool's areas */
 export const staffConsole = (ctx: Ctx) => !!ctx.auth && ctx.auth.user.role === "admin" && ctx.auth.uid === ctx.auth.user.id;
 export async function staffAllowed(ctx: Ctx, t: AssistantTool) {
-  return staffConsole(ctx) && !!t.areas?.some((a) => isStaff(ctx, a));
+  return staffConsole(ctx) && !!t.areas?.some((a) => hasPerm(ctx, a));
 }
 
 export const staffKit: Kit = {

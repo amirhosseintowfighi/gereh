@@ -5,6 +5,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, like, lt, or, sql } fro
 import { APPS, BILLING, HOSTING, OSES, VPS, type Plan, type Sku } from "@/lib/catalog";
 import type { Check, LineState, OrderDetail, Pair, SearchHit, ServiceRow, Series, TxFilter, UserActivity, UserOrders, UserServices, UserSummary, UserUsage } from "@/lib/admin-detail";
 import { fa, toEnDigits } from "@/lib/format";
+import { maskEmail } from "@/lib/rbac";
 import { faDate, faDateTime } from "@/lib/jalali";
 import { invGross, invTotal } from "@/lib/money";
 import type { DB } from "./db/client";
@@ -492,23 +493,27 @@ export async function userActivity(db: DB, uid: string, offset = 0): Promise<Use
 /* ---------- global search ---------- */
 
 /** email, phone, name, invoice id, server IP/name or any domain → the customer it belongs to */
-export async function adminSearch(db: DB, raw: string): Promise<SearchHit[]> {
+/** what the searching staff member may see: without `pii` a customer is found by name or id only and shown masked */
+export type SearchScope = { users: boolean; pii: boolean; services: boolean; billing: boolean };
+const ALL_SCOPE: SearchScope = { users: true, pii: true, services: true, billing: true };
+export async function adminSearch(db: DB, raw: string, scope: SearchScope = ALL_SCOPE): Promise<SearchHit[]> {
   const q = toEnDigits(raw.trim()).toLowerCase();
   if (q.length < 2) return [];
   const pat = "%" + q.replace(/[%_\\]/g, "\\$&") + "%";
+  const none = Promise.resolve([] as never[]);
   const [us, invs, srvs, ips, doms, hsts, mails, zones] = await Promise.all([
-    db.select().from(t.users).where(or(ilike(t.users.email, pat), ilike(t.users.name, pat), like(t.users.phone, pat), eq(t.users.id, raw.trim()))).limit(10),
-    db.select().from(t.invoices).where(sql`lower(${t.invoices.id}) = ${q}`).limit(5),
-    db.select().from(t.servers).where(or(eq(t.servers.ip, q), eq(t.servers.ipv6, q), sql`lower(${t.servers.id}) = ${q}`, ilike(t.servers.hostname, pat))).limit(10),
-    db.select({ ip: t.vpsIps.ip, serverId: t.vpsIps.serverId }).from(t.vpsIps).where(eq(t.vpsIps.ip, q)).limit(5),
-    db.select().from(t.domains).where(ilike(t.domains.name, pat)).limit(10),
-    db.select().from(t.hosting).where(ilike(t.hosting.domain, pat)).limit(10),
-    db.select().from(t.mailDomains).where(ilike(t.mailDomains.domain, pat)).limit(5),
-    db.select().from(t.geoZones).where(ilike(t.geoZones.domain, pat)).limit(5),
+    scope.users ? db.select().from(t.users).where(scope.pii ? or(ilike(t.users.email, pat), ilike(t.users.name, pat), like(t.users.phone, pat), eq(t.users.id, raw.trim())) : or(ilike(t.users.name, pat), eq(t.users.id, raw.trim()))).limit(10) : none,
+    scope.billing ? db.select().from(t.invoices).where(sql`lower(${t.invoices.id}) = ${q}`).limit(5) : none,
+    scope.services ? db.select().from(t.servers).where(or(eq(t.servers.ip, q), eq(t.servers.ipv6, q), sql`lower(${t.servers.id}) = ${q}`, ilike(t.servers.hostname, pat))).limit(10) : none,
+    scope.services ? db.select({ ip: t.vpsIps.ip, serverId: t.vpsIps.serverId }).from(t.vpsIps).where(eq(t.vpsIps.ip, q)).limit(5) : none,
+    scope.services ? db.select().from(t.domains).where(ilike(t.domains.name, pat)).limit(10) : none,
+    scope.services ? db.select().from(t.hosting).where(ilike(t.hosting.domain, pat)).limit(10) : none,
+    scope.services ? db.select().from(t.mailDomains).where(ilike(t.mailDomains.domain, pat)).limit(5) : none,
+    scope.services ? db.select().from(t.geoZones).where(ilike(t.geoZones.domain, pat)).limit(5) : none,
   ]);
   const extra = ips.length ? await db.select().from(t.servers).where(inArray(t.servers.id, ips.map((i) => i.serverId))) : [];
   const hits: SearchHit[] = [
-    ...us.map((u) => ({ kind: "user" as const, label: u.name, sub: u.email + (u.phone ? " · " + u.phone : ""), userId: u.id })),
+    ...us.map((u) => ({ kind: "user" as const, label: u.name, sub: scope.pii ? u.email + (u.phone ? " · " + u.phone : "") : maskEmail(u.email), userId: u.id })),
     ...invs.map((i) => ({ kind: "invoice" as const, label: i.id, sub: "صورتحساب · " + i.status, userId: i.userId })),
     ...[...srvs, ...extra].map((s) => ({ kind: "server" as const, label: s.name, sub: s.ip + " · " + s.id, userId: s.userId })),
     ...doms.map((d) => ({ kind: "domain" as const, label: d.name, sub: "دامنه", userId: d.userId })),

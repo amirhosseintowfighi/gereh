@@ -118,6 +118,9 @@ export type StorageListing = { folders: { prefix: string; name: string }[]; obje
 export type GeoRecordInput = { name: string; type: "A" | "AAAA" | "CNAME" | "TXT" | "MX"; iran: string; world: string; ttl: number; priority: number | null };
 export type PendingCredential = { serverId: string; kind: "root" | "rescue"; username: string; name: string; ip: string; createdAt: string; expiresAt: string; revealed: boolean };
 const READ_ONLY = new Set(["supportAi.runs", "supportAi.metrics", "supportAi.settings", "assistant.threads", "assistant.thread", "assistant.adminSettings", "servers.pendingCredentials", "servers.revealCredential", "servers.ackCredential", "builder.list", "builder.get", "builder.file", "provisioning.list", "provisioning.dryRun","domains.exportZone", "domains.nsCheck", "domains.extras", "domains.suggestions", "domains.whois", "domains.contact", "domains.transfers", "domains.cdn", "domains.cdnAnalytics", "domains.alerts", "domains.adminTransfers", "dbaas.inspect", "dbaas.stats", "dbaas.userCredentials", "dbaas.panelCredentials", "dbaas.backupLink", "billing.quote", "domains.check", "hosting.sso", "paas.deployment", "paas.logs", "paas.dbCredentials", "paas.adminTest", "paas.job", "paas.scanReport", "paas.runtime", "paas.egress", "paas.platformProxy", "paas.adminEgress", "paas.adminPlanLimits", "paas.adminLogDays", "paas.instances", "paas.consoleRun", "paas.consoleHistory", "paas.disks", "paas.fsList", "paas.fsRead", "paas.fsSearch", "paas.sftpReveal", "paas.diskBackupLink", "paas.logSearch", "paas.envFile", "paas.releases", "paas.metrics", "paas.consoleInput", "paas.consoleResize", "paas.consoleClose", "inquiry.reveal", "inquiry.adminProvider", "geo.adminTest", "ai.adminTest", "ai.adminDefaults", "ai.chats", "ai.chatGet", "ai.logs", "ai.logBody", "ai.report", "storage.objects", "storage.uploadUrl", "storage.downloadUrl", "storage.share", "storage.adminTest", "mail.overview", "mail.domain", "mail.messages", "mail.message", "mail.stats", "mail.smtpReveal", "mail.adminList", "mail.adminTest"]);
+/** an idempotency key for one submission of a sensitive staff form (the server applies each key once) */
+export const opKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
+
 async function rpc<T = void>(name: string, ...args: unknown[]): Promise<T> {
   let res: Response;
   try {
@@ -156,14 +159,16 @@ export const api = {
     setRdns: (id: string, rdns: string) => rpc("servers.setRdns", id, rdns),
     resize: (id: string, planId: string) => rpc("servers.resize", id, planId),
     reinstall: (id: string, os: string) => rpc("servers.reinstall", id, os),
-    remove: (id: string) => rpc("servers.remove", id),
+    /** a staff member deleting a customer's server must give a reason (the owner's own delete needs none) */
+    remove: (id: string, reason?: string) => rpc("servers.remove", id, ...(reason ? [reason] : [])),
     toggleBackups: (id: string) => rpc("servers.toggleBackups", id),
     snapshot: (id: string, name?: string) => rpc("servers.snapshot", id, ...(name ? [name] : [])),
     deleteSnapshot: (id: string, snapId: string) => rpc("servers.deleteSnapshot", id, snapId),
     restore: (id: string, label: string) => rpc("servers.restore", id, label),
     addRule: (id: string, rule: Omit<FwRule, "id">) => rpc("servers.addRule", id, rule),
     removeRule: (id: string, ruleId: string) => rpc("servers.removeRule", id, ruleId),
-    setStatus: (id: string, status: string) => rpc("servers.setStatus", id, status),
+    /** staff only; the reason is required and lands in the audit log */
+    setStatus: (id: string, status: string, reason: string) => rpc<{ changed: boolean }>("servers.setStatus", id, status, reason),
     setHostname: (id: string, hostname: string) => rpc("servers.setHostname", id, hostname),
     resetRootPassword: (id: string, pass: string) => rpc("servers.resetRootPassword", id, pass),
     setVncPass: (id: string, pass: string) => rpc("servers.setVncPass", id, pass),
@@ -182,7 +187,7 @@ export const api = {
   hosting: {
     resetPassword: (id: string) => rpc<string>("hosting.resetPassword", id),
     sso: (id: string) => rpc<string>("hosting.sso", id),
-    setStatus: (id: string, status: string) => rpc("hosting.setStatus", id, status),
+    setStatus: (id: string, status: string, reason: string) => rpc<{ changed: boolean }>("hosting.setStatus", id, status, reason),
     renew: (id: string, months: 1 | 12) => rpc<{ id: string }>("hosting.renew", id, months),
     setAutoRenew: (id: string, on: boolean) => rpc("hosting.setAutoRenew", id, on),
   },
@@ -235,10 +240,11 @@ export const api = {
       const r = await rpc<{ redirect: string }>("billing.topup", amount, origin());
       await go(r.redirect);
     },
-    markPaid: (id: string) => rpc("billing.markPaid", id),
+    markPaid: (id: string, reason: string) => rpc("billing.markPaid", id, reason),
     remind: (id: string) => rpc("billing.remind", id),
-    refund: (id: string) => rpc("billing.refund", id),
-    createInvoice: (inv: { userId: string; due?: string; items: { desc: string; amount: number }[] }) => rpc("billing.createInvoice", inv),
+    refund: (id: string, reason: string) => rpc("billing.refund", id, reason),
+    /** key: one opKey() per form submission, so a double submit issues one invoice */
+    createInvoice: (inv: { userId: string; due?: string; items: { desc: string; amount: number }[] }, key: string) => rpc<{ id?: string; duplicate: boolean }>("billing.createInvoice", inv, key),
     setOfficial: (id: string, info: { name: string; nationalId: string; economicCode: string; address: string; postalCode: string }) => rpc("billing.setOfficial", id, info),
   },
   tickets: {
@@ -643,10 +649,10 @@ export const api = {
     close: (id: string) => rpc("chat.close", id),
   },
   admin: {
-    updateUser: (id: string, patch: { status?: string; kyc?: string }) => rpc("admin.updateUser", id, patch),
+    updateUser: (id: string, patch: { status?: string; kyc?: string }, reason?: string) => rpc<{ changed: boolean }>("admin.updateUser", id, patch, ...(reason ? [reason] : [])),
     impersonate: (id: string) => rpc("admin.impersonate", id),
     stopImpersonate: () => rpc("admin.stopImpersonate"),
-    adjustBalance: (id: string, amount: number, reason: string) => rpc("admin.adjustBalance", id, amount, reason),
+    adjustBalance: (id: string, amount: number, reason: string, key: string) => rpc<{ balance?: number; duplicate: boolean }>("admin.adjustBalance", id, amount, reason, key),
     createUser: (u: { name: string; email: string; phone: string }) => rpc("admin.createUser", u),
     updatePlan: (kind: "cloud" | "metal" | "hosting", id: string, patch: { name?: string; price?: number; popular?: boolean; active?: boolean }) => rpc("admin.updatePlan", kind, id, patch),
     updateTld: (tld: string, patch: { reg?: number; renew?: number; transfer?: number; promo?: boolean }) => rpc("admin.updateTld", tld, patch),
@@ -667,8 +673,10 @@ export const api = {
     toggleTemplate: (osid: number) => rpc("admin.toggleTemplate", osid),
     saveVirt: (patch: Record<string, string | number | boolean>) => rpc("admin.saveVirt", patch),
     saveSettings: (patch: Partial<ClientDB["settings"]> & { smsKey?: string }) => rpc("admin.saveSettings", patch),
-    addStaff: (s: { name: string; email: string; role: string }) => rpc("admin.addStaff", s),
-    removeStaff: (id: string) => rpc("admin.removeStaff", id),
+    addStaff: (s: { name: string; email: string; role: string }) => rpc<string>("admin.addStaff", s),
+    removeStaff: (id: string, reason?: string) => rpc("admin.removeStaff", id, ...(reason ? [reason] : [])),
+    setStaffRole: (id: string, role: string, reason?: string) => rpc<{ changed: boolean }>("admin.setStaffRole", id, role, ...(reason ? [reason] : [])),
+    setStaffActive: (id: string, active: boolean, reason?: string) => rpc<{ changed: boolean }>("admin.setStaffActive", id, active, ...(reason ? [reason] : [])),
     saveIncident: (i: { id?: string; title: string; severity: string; status: string; components: string[]; text: string }) => rpc("admin.saveIncident", i),
     deleteIncident: (id: string) => rpc("admin.deleteIncident", id),
   },

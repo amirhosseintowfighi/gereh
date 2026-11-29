@@ -58,7 +58,9 @@ integrations/           terraform-provider-gereh (Go)
 
 **Auth.** Passwords are hashed with scrypt. Sessions use a random 256-bit token in an HttpOnly, SameSite=Lax cookie, and only its SHA-256 is stored. OTP codes are also stored hashed. Logins support TOTP 2FA. Rate limits are kept in Postgres.
 
-**Staff roles.** Staff permissions are grouped by area. `owner` can do everything. `support` covers tickets, services and users. `finance` covers billing, coupons, users and reports. `sales` covers products, coupons, announcements, tickets, reports and content. `viewer` is read-only. Staff can impersonate a customer, and the audit log records both identities.
+**Staff roles.** One table in `src/lib/rbac.ts` drives both the server checks (`needPerm` in `src/server/ctx.ts`) and the admin menu. Each area has a `view` and a `manage` level, and a few dangerous actions are separate permissions (customer contact details, impersonation, 2FA reset, deleting a customer's server, refunds, manual wallet/payment corrections). Roles: `owner` (everything), `ops` (service operations), `support`, `finance`, `sales` and `viewer` (read-only analyst, contact details masked). The admin state (`/api/state?scope=admin`) carries only what the role may see. The full matrix is in [`docs/ADMIN-RBAC.md`](docs/ADMIN-RBAC.md) and on the admin page «نقش و دسترسی من». Staff can impersonate a customer, and the audit log records both identities.
+
+**Audit log.** Staff actions go to the `audit` table with who (name and id), when, the target, the reason, non-secret before/after values, the result and a request id. A database trigger makes the table append-only (`drizzle/0046_admin_audit.sql`). Wallet corrections and manual invoices take an idempotency key, so a double submit applies once.
 
 **Teams.** Customers invite colleagues with the role `admin`, `tech` or `billing`. Members work in the owner's account, and their role is enforced on every RPC call.
 

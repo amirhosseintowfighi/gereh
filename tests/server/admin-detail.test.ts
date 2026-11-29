@@ -165,7 +165,8 @@ describe("customer 360", () => {
     const { users } = await import("@/server/db/schema");
     await d.update(users).set({ twofaSecret: "SECRET" }).where(eq(users.id, "u1"));
     await asAdmin();
-    await call("admin.resetTwofa", "u1");
+    expect(await fails("admin.resetTwofa", "u1")).toContain("دلیل");
+    await call("admin.resetTwofa", "u1", "هویت با تماس تصویری تأیید شد");
     expect((await d.select().from(users).where(eq(users.id, "u1")))[0].twofaSecret).toBeNull();
     await call("admin.notifyUser", "u1", "سرور شما بررسی شد");
     const acts = await d.select().from(audit).where(eq(audit.target, "u1"));

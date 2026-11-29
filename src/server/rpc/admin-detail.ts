@@ -3,9 +3,12 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { actor, isStaff, method, needStaff, type Area, type Ctx } from "../ctx";
+import { actor, hasPerm, method, needAnyPerm as needAny, needPerm, needStaff, type Ctx } from "../ctx";
+import { maskEmail, maskPhone } from "@/lib/rbac";
 import { recoveryCodes, users } from "../db/schema";
 import { adminSearch, editOrder, orderDetail, orderPreflight, userActivity, userOrders, userServices, userSummary, userTransactions, userUsage } from "../admin-detail";
+import { auditFilter, auditPage, userAuditHistory } from "../audit-log";
+import { needReason, reasonArg, staffAudit } from "../admin-ops";
 import { fail, logActivity, logAudit, notify } from "../util";
 
 const uid = z.string().min(1).max(40);
@@ -16,11 +19,6 @@ const txFilter = z.object({
   days: z.number().int().min(1).max(3650).optional(), offset: z.number().int().min(0).max(100_000).optional(), limit: z.number().int().min(1).max(100).optional(),
 });
 
-/** staff with any of the areas (the first one names the refusal) */
-function needAny(ctx: Ctx, areas: Area[]) {
-  for (const a of areas) if (isStaff(ctx, a)) return ctx.auth!;
-  return needStaff(ctx, areas[0]);
-}
 async function customer(ctx: Ctx, id: string) {
   const [u] = await ctx.db.select().from(users).where(eq(users.id, id));
   if (!u) fail("کاربر پیدا نشد.", 404);
@@ -29,12 +27,12 @@ async function customer(ctx: Ctx, id: string) {
 
 export const adminDetailRpc = {
   "admin.orderDetail": method(z.tuple([invoiceId, index]), async (ctx, [inv, i]) => {
-    needAny(ctx, ["services", "billing"]);
+    needAny(ctx, ["services:view", "billing:view"]);
     return orderDetail(ctx.db, inv, i);
   }),
 
   "admin.orderPreflight": method(z.tuple([invoiceId, index]), async (ctx, [inv, i]) => {
-    needAny(ctx, ["services", "billing"]);
+    needAny(ctx, ["services:view", "billing:view"]);
     return orderPreflight(ctx.db, inv, i);
   }),
 
@@ -49,9 +47,20 @@ export const adminDetailRpc = {
   }),
 
   "admin.userDetail": method(z.tuple([uid, z.enum(["summary", "orders", "services", "usage", "activity"]), z.object({ offset: z.number().int().min(0).max(100_000).optional(), tx: txFilter.optional() }).optional()]), async (ctx, [id, tab, opts]) => {
-    needStaff(ctx, "users");
+    needPerm(ctx, "users:view");
+    // money and services tabs need those areas too
+    if (tab === "orders" || tab === "usage") needPerm(ctx, "billing:view");
+    if (tab === "services") needPerm(ctx, "services:view");
     await customer(ctx, id);
-    if (tab === "summary") return userSummary(ctx.db, id);
+    if (tab === "summary") {
+      const s = await userSummary(ctx.db, id);
+      if (!hasPerm(ctx, "users:pii")) {
+        s.user = { ...s.user, email: maskEmail(s.user.email), phone: maskPhone(s.user.phone) };
+        if (s.lastLogin) s.lastLogin = { ...s.lastLogin, ip: "" };
+        s.team = { members: s.team.members.map((m) => ({ ...m, email: maskEmail(m.email) })), memberOf: s.team.memberOf };
+      }
+      return s;
+    }
     if (tab === "orders") return userOrders(ctx.db, id, opts?.offset ?? 0);
     if (tab === "services") return userServices(ctx.db, id);
     if (tab === "usage") return userUsage(ctx.db, id, opts?.tx ?? {});
@@ -60,7 +69,8 @@ export const adminDetailRpc = {
 
   /** every matching wallet transaction as CSV (UTF-8 with BOM so spreadsheet apps read Persian) */
   "admin.userTxCsv": method(z.tuple([uid, txFilter]), async (ctx, [id, f]) => {
-    needAny(ctx, ["billing", "users"]);
+    // an export of one customer's ledger: billing readers only, and every export is audited
+    needPerm(ctx, "billing:view");
     const u = await customer(ctx, id);
     const rows = await userTransactions(ctx.db, id, f);
     const cell = (v: string | number) => { const s = String(v); return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? '"' + (/^[=+\-@]/.test(s) && typeof v === "string" ? "'" : "") + s.replace(/"/g, '""') + '"' : s; };
@@ -70,12 +80,13 @@ export const adminDetailRpc = {
   }),
 
   "admin.search": method(z.tuple([z.string().max(120)]), async (ctx, [q]) => {
-    needAny(ctx, ["users", "services", "billing"]);
-    return adminSearch(ctx.db, q);
+    needAny(ctx, ["users:view", "services:view", "billing:view"]);
+    return adminSearch(ctx.db, q, { users: hasPerm(ctx, "users:view"), pii: hasPerm(ctx, "users:pii"), services: hasPerm(ctx, "services:view"), billing: hasPerm(ctx, "billing:view") });
   }),
 
-  "admin.resetTwofa": method(z.tuple([uid]), async (ctx, [id]) => {
-    needStaff(ctx, "users");
+  "admin.resetTwofa": method(z.tuple([uid, reasonArg.optional()]), async (ctx, [id, raw]) => {
+    needPerm(ctx, "users:security");
+    const reason = needReason(raw);
     const u = await customer(ctx, id);
     if (u.role === "admin") fail("ورود دومرحله‌ای کارمندان را فقط خودشان تغییر می‌دهند.");
     if (!u.twofaSecret) fail("ورود دومرحله‌ای این کاربر فعال نیست.");
@@ -83,7 +94,7 @@ export const adminDetailRpc = {
     await ctx.db.delete(recoveryCodes).where(eq(recoveryCodes.userId, id));
     await logActivity(ctx.db, id, "shield-check", "ورود دومرحله‌ای توسط پشتیبانی غیرفعال شد", ctx.ip);
     await notify(ctx.db, id, "shield-check", "ورود دومرحله‌ای حساب شما توسط پشتیبانی غیرفعال شد؛ در اولین فرصت دوباره فعالش کنید");
-    await logAudit(ctx.db, actor(ctx), "غیرفعال کردن ورود دومرحله‌ای", id, ctx.ip);
+    await staffAudit(ctx.db, ctx, "غیرفعال کردن ورود دومرحله‌ای", id, { entity: "user", reason, before: { twofa: true }, after: { twofa: false } });
   }),
 
   "admin.notifyUser": method(z.tuple([uid, z.string().max(300)]), async (ctx, [id, text]) => {
@@ -92,6 +103,21 @@ export const adminDetailRpc = {
     const msg = text.trim();
     if (msg.length < 3) fail("متن اعلان را بنویسید.");
     await notify(ctx.db, id, "megaphone", msg);
-    await logAudit(ctx.db, actor(ctx), "ارسال اعلان به کاربر: " + msg.slice(0, 80), id, ctx.ip);
+    await staffAudit(ctx.db, ctx, "ارسال اعلان به کاربر: " + msg.slice(0, 80), id, { entity: "user" });
+  }),
+
+  /** the audit log, filtered and paged on the server (owner by default: "audit:view") */
+  "admin.auditList": method(z.tuple([auditFilter]), async (ctx, [f]) => {
+    needPerm(ctx, "audit:view");
+    return auditPage(ctx.db, f);
+  }),
+
+  /** staff actions concerning one customer (their account, services and invoices), with the reasons given */
+  "admin.userHistory": method(z.tuple([uid, z.object({ offset: z.number().int().min(0).max(100_000).optional() }).optional()]), async (ctx, [id, o]) => {
+    needPerm(ctx, "users:view");
+    await customer(ctx, id);
+    const r = await userAuditHistory(ctx.db, id, o?.offset ?? 0);
+    // staff names and IPs are for the audit page; here a support colleague sees what was done and why
+    return { ...r, rows: r.rows.map((x) => ({ ...x, ip: "" })) };
   }),
 };

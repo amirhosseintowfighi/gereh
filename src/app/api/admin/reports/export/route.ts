@@ -1,4 +1,4 @@
-import { actor, context, needStaff } from "@/server/ctx";
+import { actor, context, needPerm } from "@/server/ctx";
 import { errorResponse } from "@/server/http";
 import { financeReport, financeSheets, jalaliYM, slaReport } from "@/server/reports";
 import { logAudit } from "@/server/util";
@@ -8,7 +8,7 @@ import { xlsx } from "@/server/xlsx";
 export async function GET(req: Request) {
   try {
     const ctx = await context();
-    needStaff(ctx, "reports");
+    needPerm(ctx, "reports:view");
     const months = Number(new URL(req.url).searchParams.get("months")) || 12;
     const [finance, sla] = await Promise.all([financeReport(ctx.db, months), slaReport(ctx.db, 30)]);
     const [y, m] = jalaliYM(new Date());

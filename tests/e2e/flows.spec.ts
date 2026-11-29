@@ -121,11 +121,24 @@ test.describe("admin panel", () => {
     await login(page, "admin@gereh.net");
     await expect(page).toHaveURL(/\/admin$/);
     for (const p of ["/admin/users", "/admin/services", "/admin/billing", "/admin/tickets", "/admin/tickets/TK-3021", "/admin/products",
-      "/admin/coupons", "/admin/announcements", "/admin/infra", "/admin/virtualizor", "/admin/audit", "/admin/settings"]) {
+      "/admin/coupons", "/admin/announcements", "/admin/infra", "/admin/virtualizor", "/admin/audit", "/admin/settings", "/admin/access"]) {
       await page.goto(p);
       await expect(page.locator("h1").first()).toBeVisible();
     }
     expect(errors).toEqual([]);
+  });
+
+  test("support staff see only their sections, and a page outside their role says so", async ({ page }) => {
+    await login(page, "kaveh@gereh.net");
+    await expect(page).toHaveURL(/\/admin$/);
+    const nav = page.getByRole("navigation", { name: "منوی مدیریت" });
+    await expect(nav.getByRole("link", { name: "تیکت‌ها" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "تنظیمات سیستم" })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "گزارش فعالیت" })).toHaveCount(0);
+    await page.goto("/admin/settings");
+    await expect(page.getByText("نقش شما به این بخش دسترسی ندارد")).toBeVisible();
+    await page.goto("/admin/access");
+    await expect(page.getByRole("table")).toContainText("مدیر عملیات سرویس");
   });
 
   test("a customer session cannot open the admin panel", async ({ page }) => {
@@ -168,7 +181,11 @@ test.describe("admin ↔ customer", () => {
     await page.getByRole("navigation", { name: "منوی مدیریت" }).getByRole("link", { name: "سرویس‌ها" }).click();
     await page.getByRole("row", { name: /web-prod-1/ }).getByRole("button", { name: "اقدامات" }).click();
     await page.getByRole("menuitem", { name: "تعلیق" }).click();
-    await page.getByRole("dialog").last().getByRole("button").nth(1).click(); // topmost dialog: [close, confirm, cancel]
+    // a suspension asks for a reason (it goes to the audit log) before anything changes
+    const ask = page.getByRole("dialog", { name: "تعلیق سرویس" });
+    await expect(ask.getByRole("button", { name: "تعلیق" })).toBeDisabled();
+    await ask.getByRole("textbox").fill("بدهی معوق، تست");
+    await ask.getByRole("button", { name: "تعلیق" }).click();
     await expect(page.getByRole("row", { name: /web-prod-1/ })).toContainText("معلق");
 
     // the suspension is stored server-side, so the customer sees it on their own login

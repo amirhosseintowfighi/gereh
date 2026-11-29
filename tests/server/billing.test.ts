@@ -141,9 +141,10 @@ describe("paying", () => {
     const before = await balance("u2");
     const paid = (await (await db()).select().from(invoices).where(eq(invoices.userId, "u2"))).find((i) => i.status === "paid")!;
     const inv = (await loadInvoice(await db(), paid.id))!;
-    await call("billing.refund", paid.id);
+    await call("billing.refund", paid.id, "سرویس تحویل نشد");
     expect(await balance("u2")).toBe(before + inv.gross);
-    expect(await fails("billing.refund", paid.id)).toContain("فقط صورتحساب پرداخت‌شده");
+    expect(await fails("billing.refund", paid.id, "دوباره")).toContain("قبلاً بازگشت وجه");
+    expect(await balance("u2")).toBe(before + inv.gross);
   });
 });
 
