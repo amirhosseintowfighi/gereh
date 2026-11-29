@@ -303,7 +303,7 @@ export async function provisionDomain(db: DB, p: Payload & { renew?: string; yea
 /** extra IPv4 needs a free address from the right subnet: handed to staff as a ticket */
 export async function provisionIp(db: DB, p: Payload) {
   if (p.sku.t !== "ip") return;
-  const [s] = await db.select().from(servers).where(eq(servers.id, p.sku.serverId));
+  const [s] = await db.select().from(servers).where(and(eq(servers.id, p.sku.serverId), eq(servers.userId, p.userId)));
   if (!s) return;
   await addTask(db, s.id, "درخواست IPv4 اضافه ثبت شد", "running", 20);
   await openStaffTicket(db, p.userId, "تخصیص IPv4 اضافه برای " + s.name, "پرداخت در " + p.invoiceId + " انجام شده است. VPS " + s.vpsid + " (" + s.ip + ").", "srv:" + s.id);

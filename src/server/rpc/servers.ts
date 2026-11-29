@@ -10,7 +10,7 @@ import { backups, firewallRules, osTemplates, plans, serverCredentials, servers,
 import { sendEmail } from "../messaging";
 import { open } from "../secrets";
 import { prorate } from "../billing-extras";
-import { createInvoice } from "./billing";
+import { cancelOpenRenewals, createInvoice } from "./billing";
 import { rateLimit } from "../auth";
 import { virt } from "../virt/driver";
 import { primaryFor, saveAllowance } from "../virt/layout";
@@ -129,6 +129,7 @@ export const serversRpc = {
     if (s.status === "relayout") fail("دیسک‌های این سرور در حال بازسازی است؛ پس از پایان آن می‌توانید سرور را حذف کنید.", 409);
     if (s.vpsid) await (await virt()).remove(s.vpsid);
     await ctx.db.delete(servers).where(eq(servers.id, s.id));
+    await cancelOpenRenewals(ctx.db, "server", s.id);
     await log(ctx, s, "trash-2", "حذف سرور " + s.name);
     if (isStaff(ctx, "services") && ctx.auth!.uid !== s.userId) await logAudit(ctx.db, actor(ctx), "حذف سرور", s.id, ctx.ip);
   }),

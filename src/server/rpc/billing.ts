@@ -1,11 +1,11 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { priceSku, type CatalogView, type Plan, type Sku } from "@/lib/catalog";
 import { couponDiscount, invGross } from "@/lib/money";
 import { actor, method, needStaff, needUser, type Ctx } from "../ctx";
 import type { DB, Tx } from "../db/client";
-import { coupons, domainContacts, invoiceItems, invoices, payments, plans, tlds, transactions, users } from "../db/schema";
+import { coupons, domainContacts, invoiceItems, invoices, payments, plans, servers, tlds, transactions, users } from "../db/schema";
 import { enqueue } from "../jobs";
 import { getLocations } from "../locations";
 import { gatewayById, gatewaysFor } from "../pay/gateways";
@@ -43,6 +43,7 @@ export async function settleInvoice(tx: Tx, invoiceId: string, method: string, o
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
   if (!inv) fail("صورتحساب پیدا نشد.", 404);
   if (inv!.status === "paid" || inv!.status === "refunded") fail("این صورتحساب قبلا پرداخت شده است.");
+  if (inv!.status === "cancelled") fail("این صورتحساب لغو شده است؛ سرویس آن دیگر وجود ندارد.");
   const items = await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoiceId));
   const gross = invGross({ items, tax: inv!.taxRate });
   if (opts.wallet) {
@@ -114,6 +115,24 @@ async function startPayment(ctx: Ctx, userId: string, amountToman: number, invoi
   }
 }
 
+/** an invoice that renews a service which no longer exists can never deliver anything: renewal invoices still
+    open for a deleted server are cancelled (status "cancelled"), so nobody pays for nothing */
+export async function cancelOpenRenewals(db: DB | Tx, kind: "server" | "hosting" | "domain", id: string) {
+  return db.update(invoices).set({ status: "cancelled" }).where(and(
+    inArray(invoices.status, ["unpaid", "overdue"]),
+    sql`jsonb_array_length(${invoices.fulfil}) = 1`,
+    sql`${invoices.fulfil} @> ${JSON.stringify([{ type: "renew", kind, id }])}::jsonb`,
+  )).returning({ id: invoices.id });
+}
+
+/** money the gateway has already verified but no invoice can take (paid another way, refunded, cancelled, or settling
+    failed): it is kept as wallet credit, never lost */
+async function creditVerified(tx: Tx, p: typeof payments.$inferSelect, label: string, refId: string, why: string) {
+  await tx.update(users).set({ balance: sql`${users.balance} + ${p.amount}` }).where(eq(users.id, p.userId));
+  await tx.insert(transactions).values({ id: rid("TX"), userId: p.userId, type: "topup", amount: p.amount, method: label, desc: why + " (کد پیگیری " + refId + ")" });
+  await notify(tx, p.userId, "wallet", "مبلغ " + p.amount.toLocaleString("fa-IR") + " تومان به کیف پول شما اضافه شد");
+}
+
 /** gateway callback → verify → settle; idempotent on repeated callbacks */
 export async function completePayment(db: DB, gatewayId: string, authority: string, params: URLSearchParams): Promise<{ ok: boolean; invoiceId: string | null; message: string }> {
   const gw = gatewayById(gatewayId);
@@ -126,22 +145,46 @@ export async function completePayment(db: DB, gatewayId: string, authority: stri
     await db.update(payments).set({ status: "failed", verifiedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
     return { ok: false, invoiceId: p.invoiceId, message: v.reason };
   }
-  await db.transaction(async (tx) => {
-    const [claimed] = await tx.update(payments).set({ status: "paid", refId: v.refId, verifiedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending"))).returning();
-    if (!claimed) return; // a concurrent callback already settled it
-    if (p.invoiceId) {
-      const [inv] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, p.invoiceId));
-      if (inv?.status === "paid") {
-        // invoice was paid another way meanwhile → keep the money as wallet credit
+  // the bank has the money now (a verified payment is not reversed by the gateway): from here on it must end up
+  // either settling the invoice or as wallet credit
+  const claim = (tx: Tx) => tx.update(payments).set({ status: "paid", refId: v.refId, verifiedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending"))).returning();
+  let outcome = "settled" as "settled" | "credited" | "duplicate"; // set inside the transaction callbacks
+  try {
+    await db.transaction(async (tx) => {
+      const [claimed] = await claim(tx);
+      if (!claimed) { outcome = "duplicate"; return; } // a concurrent callback already settled it
+      if (p.invoiceId) {
+        const [inv] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, p.invoiceId));
+        if (inv?.status === "unpaid" || inv?.status === "overdue") await settleInvoice(tx, p.invoiceId, gw.label + " (کد پیگیری " + v.refId + ")");
+        else {
+          // paid another way meanwhile, refunded, cancelled or gone → keep the money as wallet credit
+          await creditVerified(tx, p, gw.label, v.refId, "واریز اضافه " + p.invoiceId);
+          outcome = "credited";
+        }
+      } else {
         await tx.update(users).set({ balance: sql`${users.balance} + ${p.amount}` }).where(eq(users.id, p.userId));
-        await tx.insert(transactions).values({ id: rid("TX"), userId: p.userId, type: "topup", amount: p.amount, method: gw.label, desc: "واریز اضافه " + p.invoiceId + " (کد پیگیری " + v.refId + ")" });
-      } else await settleInvoice(tx, p.invoiceId, gw.label + " (کد پیگیری " + v.refId + ")");
-    } else {
-      await tx.update(users).set({ balance: sql`${users.balance} + ${p.amount}` }).where(eq(users.id, p.userId));
-      await tx.insert(transactions).values({ id: rid("TX"), userId: p.userId, type: "topup", amount: p.amount, method: gw.label, desc: "شارژ کیف پول (کد پیگیری " + v.refId + ")" });
-      await logActivity(tx, p.userId, "wallet", "شارژ کیف پول به مبلغ " + p.amount.toLocaleString("fa-IR") + " تومان");
-    }
-  });
+        await tx.insert(transactions).values({ id: rid("TX"), userId: p.userId, type: "topup", amount: p.amount, method: gw.label, desc: "شارژ کیف پول (کد پیگیری " + v.refId + ")" });
+        await logActivity(tx, p.userId, "wallet", "شارژ کیف پول به مبلغ " + p.amount.toLocaleString("fa-IR") + " تومان");
+      }
+    });
+  } catch (e) {
+    if (!p.invoiceId) throw e;
+    // settling failed (e.g. what the invoice activates could not be reached): the verified money becomes wallet credit
+    // and staff are told, instead of the payment staying "pending" with the customer's money taken
+    console.error("[pay] settle after verify failed; crediting the wallet", p.id, e);
+    let credited = false;
+    await db.transaction(async (tx) => {
+      const [claimed] = await claim(tx);
+      if (!claimed) return;
+      await creditVerified(tx, p, gw.label, v.refId, "پرداخت " + p.invoiceId + " (ثبت صورتحساب ناموفق بود)");
+      await logAudit(tx, "سیستم", "پرداخت تأییدشده به کیف پول رفت (تسویه صورتحساب ناموفق بود)", p.invoiceId + " / " + p.id, "");
+      credited = true;
+    });
+    if (!credited) return { ok: true, invoiceId: p.invoiceId, message: "پرداخت قبلا ثبت شده است." };
+    outcome = "credited";
+  }
+  if (outcome === "duplicate") return { ok: true, invoiceId: p.invoiceId, message: "پرداخت قبلا ثبت شده است." };
+  if (outcome === "credited") return { ok: true, invoiceId: p.invoiceId, message: "پرداخت تأیید شد و مبلغ به کیف پول شما اضافه شد (کد پیگیری " + v.refId + "). صورتحساب را از کیف پول پرداخت کنید یا با پشتیبانی تماس بگیرید." };
   return { ok: true, invoiceId: p.invoiceId, message: "پرداخت با موفقیت انجام شد. کد پیگیری: " + v.refId };
 }
 
@@ -156,6 +199,13 @@ export const billingRpc = {
   "billing.checkout": method(z.tuple([z.array(skuSchema).min(1).max(30), z.string().max(40).optional()]), async (ctx, [skus, coupon]) => {
     const a = needUser(ctx);
     const cat = await catalog(ctx.db);
+    // an extra IPv4 is bought for one of the buyer's own servers (the name on the invoice is the server's real name)
+    for (const s of skus) {
+      if (s.t !== "ip") continue;
+      const [own] = await ctx.db.select({ name: servers.name }).from(servers).where(and(eq(servers.id, s.serverId), eq(servers.userId, a.uid)));
+      if (!own) fail("سرور پیدا نشد.", 404);
+      s.serverName = own!.name;
+    }
     const priced = skus.map((s) => { const p = priceSku(s, cat); if ("error" in p) fail(p.error); return p as Exclude<typeof p, { error: string }>; });
     if (skus.some((s) => s.t === "domain" && /\.ir$/i.test(s.name))) {
       const [c] = await ctx.db.select().from(domainContacts).where(eq(domainContacts.userId, a.uid));
@@ -185,6 +235,7 @@ export const billingRpc = {
     const inv = await loadInvoice(ctx.db, invId);
     if (!inv || inv.userId !== a.uid) fail("صورتحساب پیدا نشد.", 404);
     if (inv!.status === "paid" || inv!.status === "refunded") fail("این صورتحساب قبلا پرداخت شده است.");
+    if (inv!.status === "cancelled") fail("این صورتحساب لغو شده است؛ سرویس آن دیگر وجود ندارد.");
     if (how === "wallet") {
       if (!settings.gateways.wallet) fail("پرداخت با کیف پول موقتا غیرفعال است.");
       await ctx.db.transaction((tx) => settleInvoice(tx, invId, "کیف پول", { wallet: true }));

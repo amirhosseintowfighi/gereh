@@ -135,6 +135,10 @@ const LONG_JOBS: Partial<Record<JobType, number>> = {
   // recreating a VPS for a new disk layout: create, delete and the address move (the build wait re-queues itself)
   "virt.relayout": 30,
 };
+/** periodic meters that debit wallets for "this hour" each time they run, with no per-period claim: a retry (after an
+    error part-way through, or a run abandoned at its time limit while it still goes on) would charge every customer
+    already charged in that run again. They are never retried; the next scheduled run bills the next period. */
+export const NO_RETRY: ReadonlySet<JobType> = new Set<JobType>(["billing.hourly", "vps.billing", "paas.billing", "storage.billing", "mail.billing"]);
 const jobLimitMs = (type: string) => (LONG_JOBS[type as JobType] ?? 5) * 60_000;
 class JobTimeout extends Error {}
 function withLimit<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -170,7 +174,7 @@ async function runJob(db: DB, job: Awaited<ReturnType<typeof claim>>[number]) {
     await complete(db, job.id, job.type, payload);
   } catch (e) {
     const text = redact(e instanceof Error ? e.stack || e.message : String(e), secrets);
-    const dead = await retry(db, job.id, job.attempts, text);
+    const dead = await retry(db, job.id, job.attempts, text, NO_RETRY.has(job.type as JobType));
     console.error("[worker] " + job.type + " #" + job.id + (dead ? " failed permanently" : " will retry"), secrets.length ? text : e);
   } finally {
     clearInterval(beat);

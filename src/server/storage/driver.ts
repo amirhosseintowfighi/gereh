@@ -9,6 +9,7 @@ import { demoMode, unconfigured } from "../demo";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { StorageCorsRule, StorageLifecycle } from "../db/schema";
 import { encPath } from "./sigv4";
+import { appSecret } from "../secrets";
 
 export type ObjInfo = { key: string; size: number; modified: string; etag: string };
 export type Listing = { folders: string[]; objects: ObjInfo[]; next: string | null };
@@ -48,7 +49,7 @@ type SimObj = { body: Buffer; type: string; modified: Date; etag: string };
 type SimBucket = { cfg: BucketConfig; objects: Map<string, SimObj>; requests: number; bytesIn: number; bytesOut: number };
 const SIM_MAX_BYTES = 256 * 1024 * 1024; // keep dev memory bounded
 
-const secret = () => process.env.APP_SECRET || "gereh-dev-storage-sim";
+const secret = () => appSecret("gereh-dev-storage-sim");
 const simSig = (method: string, bucket: string, key: string, exp: number, extra: string) => createHmac("sha256", secret()).update([method, bucket, key, exp, extra].join("\n")).digest("base64url");
 
 export class SimulatorDriver implements StorageDriver {

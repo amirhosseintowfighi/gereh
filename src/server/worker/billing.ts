@@ -8,7 +8,7 @@ import type { DB } from "../db/client";
 import { domains, hosting, invoiceItems, invoices, servers, tlds, users } from "../db/schema";
 import { debit, vpsHourly } from "../billing-extras";
 import { enqueue } from "../jobs";
-import { createInvoice, settleInvoice } from "../rpc/billing";
+import { cancelOpenRenewals, createInvoice, settleInvoice } from "../rpc/billing";
 import type { FulfilItem } from "../rpc/fulfil";
 import { getSettings, getVirt } from "../state";
 import { virt } from "../virt/driver";
@@ -61,7 +61,8 @@ export async function overdue(db: DB) {
   const v = await virt();
   // services whose paid period ended more than 7 days ago with the renewal still unpaid
   if (policy.suspendUnpaid) {
-    for (const s of await db.select().from(servers).where(and(eq(servers.billing, "monthly"), eq(servers.status, "running"), lt(servers.paidUntil, new Date(now.getTime() - 7 * DAY))))) {
+    // a stopped server still holds its disk and IP: switched off is not paid for
+    for (const s of await db.select().from(servers).where(and(eq(servers.billing, "monthly"), inArray(servers.status, ["running", "stopped"]), lt(servers.paidUntil, new Date(now.getTime() - 7 * DAY))))) {
       if (s.vpsid) await v.suspend(s.vpsid);
       await db.update(servers).set({ status: "suspended", suspendedAt: now }).where(eq(servers.id, s.id));
       await addTask(db, s.id, "تعلیق به دلیل عدم پرداخت");
@@ -78,6 +79,7 @@ export async function overdue(db: DB) {
     for (const s of await db.select().from(servers).where(and(eq(servers.status, "suspended"), lt(servers.suspendedAt, new Date(now.getTime() - 14 * DAY)), lt(servers.paidUntil, now)))) {
       if (s.vpsid) await v.remove(s.vpsid);
       await db.delete(servers).where(eq(servers.id, s.id));
+      await cancelOpenRenewals(db, "server", s.id);
       await logActivity(db, s.userId, "trash-2", "حذف سرور " + s.name + " پس از ۱۴ روز تعلیق");
       await notify(db, s.userId, "trash-2", "سرور " + s.name + " پس از ۱۴ روز تعلیق حذف شد");
     }
@@ -106,7 +108,8 @@ export async function hourly(db: DB) {
     // a linked project wallet pays first; the main wallet may dip to the admin's negative grace
     const ok = await db.transaction((tx) => debit(tx, s.userId, cost, "مصرف ساعتی سرور " + s.name, { serverId: s.id }));
     if (!ok && s.status !== "relayout") {
-      if (s.vpsid) await (await virt()).suspend(s.vpsid);
+      // one server Virtualizor cannot suspend right now must not stop the run (nothing was charged for it; the next hour tries again)
+      if (s.vpsid) { try { await (await virt()).suspend(s.vpsid); } catch (e) { console.error("[billing] hourly suspend " + s.id, e); continue; } }
       await db.update(servers).set({ status: "suspended", suspendedAt: new Date() }).where(eq(servers.id, s.id));
       await notify(db, s.userId, "wallet", "موجودی کیف پول تمام شد؛ سرور ساعتی " + s.name + " معلق شد");
       await enqueue(db, "notify.send", { userId: s.userId, kind: "billing", subject: "اتمام موجودی", text: "موجودی کیف پول برای سرور ساعتی " + s.name + " کافی نیست و سرور معلق شد. کیف پول را شارژ کنید تا سرور فعال شود." });
@@ -117,7 +120,7 @@ export async function hourly(db: DB) {
   for (const s of await db.select().from(servers).where(and(eq(servers.billing, "hourly"), eq(servers.status, "suspended"), isNotNull(servers.suspendedAt)))) {
     const [u] = await db.select({ balance: users.balance }).from(users).where(eq(users.id, s.userId));
     if (u && u.balance >= s.price / 720 * 24) {
-      if (s.vpsid) await (await virt()).unsuspend(s.vpsid);
+      if (s.vpsid) { try { await (await virt()).unsuspend(s.vpsid); } catch (e) { console.error("[billing] hourly unsuspend " + s.id, e); continue; } }
       await db.update(servers).set({ status: "running", suspendedAt: null }).where(eq(servers.id, s.id));
       await notify(db, s.userId, "play", "سرور ساعتی " + s.name + " دوباره فعال شد");
     }
