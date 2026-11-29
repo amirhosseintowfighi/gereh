@@ -85,13 +85,16 @@ export async function issueOtp(db: DB, phone: string) {
   await db.insert(otpCodes).values(row).onConflictDoUpdate({ target: otpCodes.phone, set: row });
   return code;
 }
-export async function checkOtp(db: DB, phone: string, code: string) {
+/** checks an SMS code and uses it up; `keep` checks it without using it (the 2FA step still follows) */
+export async function checkOtp(db: DB, phone: string, code: string, opts: { keep?: boolean } = {}) {
   const [row] = await db.select().from(otpCodes).where(eq(otpCodes.phone, phone));
   if (!row || row.expiresAt < new Date()) fail("کد منقضی شده است؛ دوباره درخواست دهید.");
   if (row!.attempts >= 5) fail("تعداد تلاش زیاد بود؛ کد جدید بگیرید.", 429);
   if (row!.codeHash !== sha256(phone + ":" + code)) {
-    await db.update(otpCodes).set({ attempts: row!.attempts + 1 }).where(eq(otpCodes.phone, phone));
+    await otpMiss(db, phone);
     fail("کد واردشده درست نیست.");
   }
-  await db.delete(otpCodes).where(eq(otpCodes.phone, phone));
+  if (!opts.keep) await db.delete(otpCodes).where(eq(otpCodes.phone, phone));
 }
+/** a wrong guess against the SMS code in force (also a wrong 2FA code typed with it) */
+export const otpMiss = (db: DB, phone: string) => db.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` }).where(eq(otpCodes.phone, phone));

@@ -70,6 +70,37 @@ describe("SMS one-time codes", () => {
     expect(await fails("auth.verifyOtp", "09121234567", code)).toContain("منقضی"); // single use
   });
 
+  it("an SMS code does not skip 2FA: the app code is asked for, and a wrong one counts against the SMS code", async () => {
+    await asUser();
+    const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    await call("account.setTwofa", true, secret, await totp(secret));
+    jar.clear();
+    outbox.length = 0;
+    await call("auth.sendOtp", "09121234567");
+    const code = /(\d{6})/.exec(outbox[0].text)![1];
+    expect(await fails("auth.verifyOtp", "09121234567", code)).toBe("TWOFA_REQUIRED");
+    expect(jar.has("gereh_sid")).toBe(false);
+    const good = await totp(secret);
+    expect(await fails("auth.verifyOtp", "09121234567", code, good === "000000" ? "111111" : "000000")).toContain("دومرحله‌ای");
+    expect(jar.has("gereh_sid")).toBe(false);
+    // the SMS code is still valid for the 2FA step
+    expect(await call("auth.verifyOtp", "09121234567", code, good)).toMatchObject({ userId: "u1" });
+    expect(await fails("auth.verifyOtp", "09121234567", code, good)).toContain("منقضی"); // used up
+  });
+
+  it("wrong 2FA codes typed with an SMS code use up its attempts", async () => {
+    await asUser();
+    const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    await call("account.setTwofa", true, secret, await totp(secret));
+    jar.clear();
+    outbox.length = 0;
+    await call("auth.sendOtp", "09121234567");
+    const code = /(\d{6})/.exec(outbox[0].text)![1];
+    const bad = (await totp(secret)) === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) await fails("auth.verifyOtp", "09121234567", code, bad);
+    expect(await fails("auth.verifyOtp", "09121234567", code, await totp(secret))).toContain("تعداد تلاش زیاد");
+  });
+
   it("limits SMS per number", async () => {
     for (let i = 0; i < 3; i++) await call("auth.sendOtp", "09121234567");
     expect(await fails("auth.sendOtp", "09121234567")).toContain("تعداد تلاش‌ها زیاد است");

@@ -144,7 +144,7 @@ export const api = {
   auth: {
     login: (id: string, password: string, code?: string) => rpc<Session>("auth.login", id, password, ...(code ? [code] : [])),
     sendOtp: (phone: string) => rpc<boolean>("auth.sendOtp", phone),
-    verifyOtp: (phone: string, code: string) => rpc<Session>("auth.verifyOtp", phone, code),
+    verifyOtp: (phone: string, code: string, tfa?: string) => rpc<Session>("auth.verifyOtp", phone, code, tfa),
     register: (d: { name: string; email: string; phone: string; password: string; ref?: string }) => rpc<Session>("auth.register", d),
     forgot: (email: string) => rpc<boolean>("auth.forgot", email),
     logout: () => rpc("auth.logout"),

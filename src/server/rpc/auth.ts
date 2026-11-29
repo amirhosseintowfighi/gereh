@@ -4,7 +4,7 @@ import { z } from "zod";
 import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
 import { verifyTotp } from "@/lib/totp";
 import { redeemRecoveryCode } from "../account-extras";
-import { checkOtp, clearRateLimit, createSession, destroySession, issueOtp, rateLimit } from "../auth";
+import { checkOtp, clearRateLimit, createSession, destroySession, issueOtp, otpMiss, rateLimit } from "../auth";
 import { actor, method, needStaff, type Ctx } from "../ctx";
 import { otpCodes, sessions, users } from "../db/schema";
 import { sendEmail, sendOtpSms } from "../messaging";
@@ -66,12 +66,22 @@ export const authRpc = {
     return true;
   }),
 
-  "auth.verifyOtp": method(z.tuple([str(20), str(10)]), async (ctx, [raw, code]) => {
+  "auth.verifyOtp": method(z.tuple([str(20), str(10), str(10).optional()]), async (ctx, [raw, code, tfa]) => {
     const phone = toEnDigits(raw.trim());
     if (toEnDigits(code).length !== 6) fail("کد ۶ رقمی را کامل وارد کنید.");
     await rateLimit(ctx.db, "otpv:ip:" + ctx.ip, 30, 600);
-    await checkOtp(ctx.db, phone, toEnDigits(code));
     const [user] = await ctx.db.select().from(users).where(eq(users.phone, phone)).limit(1);
+    // an SMS code replaces the password, never the second factor: with 2FA on, the app code (or a recovery code) is
+    // asked for too. The SMS code stays valid for that step; a wrong 2FA code counts as a wrong guess against it.
+    if (user?.twofaSecret) {
+      await checkOtp(ctx.db, phone, toEnDigits(code), { keep: true });
+      if (!tfa) fail(TWOFA_REQUIRED, 401);
+      if (!(await verifyTotp(user.twofaSecret, toEnDigits(tfa!))) && !(await redeemRecoveryCode(ctx.db, user.id, tfa!))) {
+        await otpMiss(ctx.db, phone);
+        fail("کد ورود دومرحله‌ای درست نیست.", 401);
+      }
+    }
+    await checkOtp(ctx.db, phone, toEnDigits(code));
     if (!user) fail("کد واردشده درست نیست.");
     if (user!.status === "suspended" && user!.role !== "admin") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
     return startSession(ctx, user!, "کد پیامکی");

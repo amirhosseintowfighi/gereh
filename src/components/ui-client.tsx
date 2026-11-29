@@ -610,7 +610,7 @@ export function StrengthBar({ value }: { value: string }) {
   );
 }
 
-export function OtpInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function OtpInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const set = (i: number, raw: string) => {
     const digits = toEnDigits(raw).replace(/\D/g, "");
@@ -623,7 +623,7 @@ export function OtpInput({ value, onChange }: { value: string; onChange: (v: str
     if (digits && i < 5) refs.current[i + 1]?.focus();
   };
   return (
-    <div className="flex gap-2 justify-center" dir="ltr">
+    <div className="flex gap-2 justify-center" dir="ltr" role="group" aria-label={label}>
       {Array.from({ length: 6 }, (_, i) => (
         <input key={i} ref={(el) => { refs.current[i] = el; }} inputMode="numeric" autoComplete={i === 0 ? "one-time-code" : "off"} value={value[i] || ""} onChange={(e) => set(i, e.target.value)}
           onKeyDown={(e) => { if (e.key === "Backspace" && !value[i] && i > 0) refs.current[i - 1]?.focus(); }} aria-label={"رقم " + fa(i + 1)}
