@@ -212,7 +212,7 @@ export function AdminBilling() {
         <StatCard icon="circle-alert" label="سررسید گذشته" value={sum("overdue")} suffix="تومان" tone="down" sub={fa(db.invoices.filter((i) => i.status === "overdue").length) + " صورتحساب"} />
         <StatCard icon="refresh-cw" label="مسترد شده" value={sum("refunded")} suffix="تومان" />
       </div>
-      <DataTable rows={db.invoices} searchKeys={["id", "userId"]} filters={[{ key: "status", label: "وضعیت", options: ["paid", "unpaid", "overdue", "refunded"] }]} onRowClick={setView} pageSize={10}
+      <DataTable rows={db.invoices} searchKeys={["id", "userId"]} filters={[{ key: "status", label: "وضعیت", options: ["paid", "unpaid", "overdue", "refunded", "cancelled"] }]} onRowClick={setView} pageSize={10}
         columns={[
           { key: "id", label: "شماره", render: (r) => <span className="mono text-xs">{r.id}</span> },
           { key: "owner", label: "مشتری", render: (r) => owner(r.userId) },
@@ -223,8 +223,8 @@ export function AdminBilling() {
           { key: "a", label: "", className: "text-end", render: (r) => (
             <Menu label={"اقدامات " + r.id} triggerClass={ICON_BTN} trigger={<Icon name="settings-2" size={17} />} items={[
               { icon: "file-text", label: "مشاهده", run: () => setView(r) },
-              r.status !== "paid" && r.status !== "refunded" && { icon: "circle-check", label: "علامت پرداخت‌شده", run: async () => { if (await confirm("صورتحساب " + r.id + " پرداخت‌شده علامت بخورد؟")) { await api.billing.markPaid(r.id); notify("علامت‌گذاری شد"); } } },
-              r.status !== "paid" && r.status !== "refunded" && { icon: "mail", label: "ارسال یادآوری", run: () => notify("یادآوری پرداخت برای " + (byId(db.users, r.userId)?.name || "مشتری") + " ارسال شد", "mail") },
+              (r.status === "unpaid" || r.status === "overdue") && { icon: "circle-check", label: "علامت پرداخت‌شده", run: async () => { if (await confirm("صورتحساب " + r.id + " پرداخت‌شده علامت بخورد؟")) { await api.billing.markPaid(r.id); notify("علامت‌گذاری شد"); } } },
+              (r.status === "unpaid" || r.status === "overdue") && { icon: "mail", label: "ارسال یادآوری", run: async () => { await api.billing.remind(r.id); notify("یادآوری پرداخت برای " + (byId(db.users, r.userId)?.name || "مشتری") + " ارسال شد", "mail"); } },
               r.status === "paid" && { icon: "refresh-cw", label: "بازگشت وجه", danger: true, run: async () => { if (await confirm("مبلغ " + toman(invGross(r, db.settings.tax)) + " به کیف پول مشتری بازگردانده شود؟", { danger: true, ok: "بازگشت وجه" })) { await api.billing.refund(r.id); notify("بازگشت وجه انجام شد"); } } },
             ]} />
           ) },

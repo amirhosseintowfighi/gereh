@@ -272,6 +272,16 @@ export const billingRpc = {
     await logAudit(ctx.db, actor(ctx), "علامت‌گذاری پرداخت‌شده", invId, ctx.ip);
   }),
 
+  /** staff: emails/SMSes the customer a reminder for an open invoice (at most once a day per invoice) */
+  "billing.remind": method(z.tuple([z.string().max(40)]), async (ctx, [invId]) => {
+    needStaff(ctx, "billing");
+    const inv = await loadInvoice(ctx.db, invId);
+    if (!inv) fail("صورتحساب پیدا نشد.", 404);
+    if (inv!.status !== "unpaid" && inv!.status !== "overdue") fail("فقط برای صورتحساب پرداخت‌نشده می‌توان یادآوری فرستاد.");
+    await enqueue(ctx.db, "notify.send", { userId: inv!.userId, kind: "billing", subject: "یادآوری صورتحساب " + inv!.id, text: "صورتحساب " + inv!.id + " به مبلغ " + inv!.gross.toLocaleString("fa-IR") + " تومان هنوز پرداخت نشده است.\nپرداخت: https://gereh.net/panel/billing" }, { dedupe: "staff-remind:" + inv!.id + ":" + new Date().toISOString().slice(0, 10) });
+    await logAudit(ctx.db, actor(ctx), "ارسال یادآوری پرداخت", invId, ctx.ip);
+  }),
+
   "billing.refund": method(z.tuple([z.string().max(40)]), async (ctx, [invId]) => {
     needStaff(ctx, "billing");
     await ctx.db.transaction(async (tx) => {

@@ -284,7 +284,7 @@ export function UserBilling() {
       <div className="mb-6"><Tabs size="sm" value={tab} onChange={setTab} label="بخش مالی" options={[{ id: "invoices", label: "صورتحساب‌ها", icon: "receipt" }, { id: "wallet", label: "شارژ کیف پول", icon: "wallet" }, { id: "tx", label: "تراکنش‌ها", icon: "arrow-down-up" }]} /></div>
       <div key={tab} className="fade-in" role="tabpanel">
         {tab === "invoices" && (
-          <DataTable rows={invs} searchKeys={["id"]} filters={[{ key: "status", label: "وضعیت", options: ["unpaid", "overdue", "paid", "refunded"] }]} onRowClick={setView} empty="صورتحسابی ندارید."
+          <DataTable rows={invs} searchKeys={["id"]} filters={[{ key: "status", label: "وضعیت", options: ["unpaid", "overdue", "paid", "refunded", "cancelled"] }]} onRowClick={setView} empty="صورتحسابی ندارید."
             columns={[
               { key: "id", label: "شماره", render: (r) => <span className="mono text-xs">{r.id}</span> },
               { key: "desc", label: "شرح", render: (r) => <span className="text-white/70">{r.items[0].desc}{r.items.length > 1 ? " و " + fa(r.items.length - 1) + " مورد دیگر" : ""}</span> },

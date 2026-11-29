@@ -236,6 +236,7 @@ export const api = {
       await go(r.redirect);
     },
     markPaid: (id: string) => rpc("billing.markPaid", id),
+    remind: (id: string) => rpc("billing.remind", id),
     refund: (id: string) => rpc("billing.refund", id),
     createInvoice: (inv: { userId: string; due?: string; items: { desc: string; amount: number }[] }) => rpc("billing.createInvoice", inv),
     setOfficial: (id: string, info: { name: string; nationalId: string; economicCode: string; address: string; postalCode: string }) => rpc("billing.setOfficial", id, info),

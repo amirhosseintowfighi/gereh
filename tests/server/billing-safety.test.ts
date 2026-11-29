@@ -215,3 +215,17 @@ describe("hourly meters are never retried", () => {
     expect(await retry(d, j.id, 1, "x", true)).toBe(true);
   });
 });
+
+describe("staff payment reminder", () => {
+  it("really queues a message to the customer, once a day per invoice", async () => {
+    const d = await db();
+    const id = await createInvoice(d, "u1", [{ desc: "x", amount: 1000 }]);
+    await asAdmin();
+    await call("billing.remind", id);
+    await call("billing.remind", id);
+    const queued = (await d.select().from(jobs).where(eq(jobs.type, "notify.send"))).filter((j) => JSON.stringify(j.payload).includes("یادآوری صورتحساب " + id));
+    expect(queued).toHaveLength(1);
+    await asUser();
+    expect(await fails("billing.remind", id)).toBeTruthy();
+  });
+});
