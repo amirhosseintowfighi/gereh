@@ -286,7 +286,7 @@ export async function staffAct(ctx: Ctx, id: string, action: "suspend" | "contac
     if (s!.status === "suspended") fail("این سرور از قبل معلق است.", 409);
     const { registry } = await import("../rpc");
     const m = registry["servers.setStatus"];
-    await m.run(ctx, m.args.parse([r.resourceId, "suspended"]));
+    await m.run(ctx, m.args.parse([r.resourceId, "suspended", "پایش هوشمند: " + r.title]));
     await ctx.db.insert(notifications).values({ id: rid("n"), userId: r.userId, icon: "shield-alert", text: "سرور " + s!.name + " به‌خاطر «" + r.title + "» توسط تیم گره معلق شد؛ برای بررسی تیکت ثبت کنید." });
     label = "تعلیق سرور توسط کارمند";
   } else {
