@@ -13,7 +13,7 @@ import { invGross } from "@/lib/money";
 import { customAllows } from "../account-extras";
 import { tehranStarts } from "../ai/service";
 import { MAX_OUT, pickModel } from "../builder/engine";
-import { teamAllows, type Area, type Ctx } from "../ctx";
+import { teamAllows, type Area, type Ctx, type Perm } from "../ctx";
 import { builderProjects, invoiceItems, invoices, osTemplates, paasDbs, paasPlans, plans, servers, storagePlans, subWallets, transactions, users } from "../db/schema";
 import { getLocations } from "../locations";
 import { callRoute, MCP_TOOLS } from "../mcp";
@@ -36,7 +36,7 @@ export type AssistantTool = {
   /** the RPC method name whose team permission the tool needs (teamAllows + custom roles) */
   perm: string;
   /** staff console tools (./staff.ts): the staff areas, any of which allows the tool (isStaff) */
-  areas?: Area[];
+  areas?: (Area | Perm)[];
   /** the activity chip, e.g. «در حال خواندن وضعیت سرور web-1…» */
   label: (ctx: Ctx, a: Json) => Promise<string>;
   run: (ctx: Ctx, a: Json) => Promise<unknown>;

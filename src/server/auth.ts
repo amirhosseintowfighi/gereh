@@ -45,7 +45,8 @@ export async function readAuth(db: DB): Promise<Auth | null> {
   const id = sha256(token);
   const [row] = await db.select({ s: sessions, u: users }).from(sessions).innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())));
-  if (!row || row.u.status === "suspended" && row.u.role !== "admin") return null;
+  // a suspended account (customer, or staff disabled in Admin › مدیران) has no session at all
+  if (!row || row.u.status === "suspended") return null;
   if (Date.now() - row.s.lastSeenAt.getTime() > TOUCH_MS) {
     await db.update(sessions).set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + TTL_MS) }).where(eq(sessions.id, id));
   }

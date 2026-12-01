@@ -5,7 +5,7 @@ import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
 import { verifyTotp } from "@/lib/totp";
 import { redeemRecoveryCode } from "../account-extras";
 import { checkOtp, clearRateLimit, createSession, destroySession, issueOtp, otpMiss, rateLimit } from "../auth";
-import { actor, method, needStaff, type Ctx } from "../ctx";
+import { actor, method, needPerm, type Ctx } from "../ctx";
 import { otpCodes, sessions, users } from "../db/schema";
 import { sendEmail, sendOtpSms } from "../messaging";
 import { hashPassword, verifyPassword } from "../password";
@@ -39,7 +39,7 @@ export const authRpc = {
       if (!r || !(await verifyPassword(password, r.codeHash))) fail("ایمیل، موبایل یا رمز عبور درست نیست.", 401);
       temp = r!.codeHash;
     }
-    if (user!.status === "suspended" && user!.role !== "admin") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
+    if (user!.status === "suspended") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
     if (user!.twofaSecret) {
       if (!code) fail(TWOFA_REQUIRED, 401);
       // a one-time recovery code (XXXX-XXXX) stands in for the app code
@@ -83,7 +83,7 @@ export const authRpc = {
     }
     await checkOtp(ctx.db, phone, toEnDigits(code));
     if (!user) fail("کد واردشده درست نیست.");
-    if (user!.status === "suspended" && user!.role !== "admin") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
+    if (user!.status === "suspended") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
     return startSession(ctx, user!, "کد پیامکی");
   }),
 
@@ -130,11 +130,11 @@ export const authRpc = {
 
   /** POST /admin/users/:id/impersonate */
   "admin.impersonate": method(z.tuple([str(40)]), async (ctx, [id]) => {
-    const a = needStaff(ctx, "users");
+    const a = needPerm(ctx, "users:impersonate");
     const [u] = await ctx.db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, id));
     if (!u || u.role !== "user") fail("کاربر پیدا نشد.", 404);
     await ctx.db.update(sessions).set({ actingAs: id }).where(and(eq(sessions.id, a.sessionId), eq(sessions.userId, a.user.id)));
-    await logAudit(ctx.db, a.user.name, "ورود به‌جای کاربر", id, ctx.ip);
+    await logAudit(ctx.db, a.user.name, "ورود به‌جای کاربر", id, ctx.ip, { actorId: a.user.id, entity: "user", requestId: ctx.reqId });
   }),
   "admin.stopImpersonate": method(z.tuple([]), async (ctx) => {
     const a = ctx.auth;

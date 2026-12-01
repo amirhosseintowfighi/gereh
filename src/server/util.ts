@@ -25,8 +25,27 @@ export async function nextId(db: DB | Tx, name: string, floor: number) {
 
 export const logActivity = (db: DB | Tx, userId: string, icon: string, text: string, ip = "") =>
   db.insert(activity).values({ id: rid("a"), userId, icon, text, ip });
-export const logAudit = (db: DB | Tx, actor: string, action: string, target: string, ip = "") =>
-  db.insert(audit).values({ id: rid("au"), actor, action, target, ip });
+export type AuditExtra = { actorId?: string; entity?: string; reason?: string; before?: Record<string, unknown> | null; after?: Record<string, unknown> | null; result?: "ok" | "noop" | "error"; requestId?: string };
+/** appends to the audit log (append-only in the database); before/after are redacted of anything secret */
+export const logAudit = (db: DB | Tx, actor: string, action: string, target: string, ip = "", x: AuditExtra = {}) =>
+  db.insert(audit).values({
+    id: rid("au"), actor, action, target, ip,
+    actorId: x.actorId ?? "", entity: x.entity ?? "", reason: (x.reason ?? "").slice(0, 500), result: x.result ?? "ok", requestId: x.requestId ?? "",
+    before: x.before ? redact(x.before) : null, after: x.after ? redact(x.after) : null,
+  });
+
+/** field names never written to the audit log: passwords, keys, tokens, OTP/2FA secrets, VPN/VNC configs and credentials */
+const SECRET_KEY = /pass|secret|token|hash|otp|twofa|key|cred|config|vnc|cookie|session|private|seed/i;
+export function redact(o: Record<string, unknown>, depth = 0): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (SECRET_KEY.test(k)) out[k] = "[محرمانه]";
+    else if (v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date)) out[k] = depth < 2 ? redact(v as Record<string, unknown>, depth + 1) : "…";
+    else if (typeof v === "string") out[k] = v.slice(0, 300);
+    else out[k] = v;
+  }
+  return out;
+}
 /** in-app notification; also goes to the user's Telegram/Bale/webhook channels (kind "service") */
 export async function notify(db: DB | Tx, userId: string, icon: string, text: string) {
   await db.insert(notifications).values({ id: rid("n"), userId, icon, text });

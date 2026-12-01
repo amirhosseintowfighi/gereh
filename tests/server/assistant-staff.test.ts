@@ -133,12 +133,12 @@ describe("assistant: staff console on /admin", () => {
     expect((await chat({ mode: "staff", message: "تیکت‌ها" })).events[0]).toMatchObject({ type: "error" });
   });
 
-  it("gates every tool by the staff role: support has no revenue or wallet tools, finance has no delivery tools", async () => {
+  it("gates every tool by the staff role: support has no revenue, wallet or service-changing tools, finance has no delivery tools", async () => {
     await login("kaveh@gereh.net"); // support
     let names = (await staffKit.specs(await context())).map((s) => s.function.name);
-    expect(names).toEqual(expect.arrayContaining(["search_customers", "customer_360", "undelivered_orders", "failed_jobs", "open_tickets", "server_details", "retry_delivery", "manual_deliver", "set_service_status", "reply_ticket"]));
-    expect(names).not.toContain("sales_summary");
-    expect(names).not.toContain("adjust_wallet");
+    expect(names).toEqual(expect.arrayContaining(["search_customers", "customer_360", "undelivered_orders", "failed_jobs", "open_tickets", "server_details", "reply_ticket"]));
+    // suspending and delivering belong to service operations (src/lib/rbac.ts), money to finance
+    for (const n of ["sales_summary", "adjust_wallet", "set_service_status", "retry_delivery", "manual_deliver"]) expect(names).not.toContain(n);
     await fund("st-2");
     // the simulator answers that the role does not cover it
     const sales = await chat({ mode: "staff", message: "گزارش فروش این ماه" });
@@ -154,7 +154,7 @@ describe("assistant: staff console on /admin", () => {
     await login("shima@gereh.net"); // finance
     names = (await staffKit.specs(await context())).map((s) => s.function.name);
     expect(names).toEqual(expect.arrayContaining(["sales_summary", "adjust_wallet", "customer_360", "search_customers"]));
-    for (const n of ["retry_delivery", "manual_deliver", "set_service_status", "reply_ticket", "undelivered_orders"]) expect(names).not.toContain(n);
+    for (const n of ["retry_delivery", "manual_deliver", "set_service_status", "reply_ticket", "open_tickets"]) expect(names).not.toContain(n);
     await fund("st-3");
     setAiUpstream(null);
     const r = await chat({ mode: "staff", message: "گزارش فروش این ماه" });

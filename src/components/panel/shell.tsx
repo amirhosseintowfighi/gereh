@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { canOpen, roleLabel as staffRoleLabel } from "@/lib/rbac";
 import { ADVISOR } from "@/lib/advisor";
 import { ASSISTANT } from "@/lib/assistant";
 import { MONITOR } from "@/lib/monitor";
@@ -81,6 +82,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: "/admin/announcements", label: "اطلاعیه‌ها", icon: "megaphone" },
   { href: "/admin/blog", label: "بلاگ", icon: "newspaper" },
   { href: "/admin/audit", label: "گزارش فعالیت", icon: "scroll-text" },
+  { href: "/admin/access", label: "نقش و دسترسی من", icon: "key-round" },
   { href: "/admin/settings", label: "تنظیمات سیستم", icon: "settings-2" },
 ];
 
@@ -132,7 +134,8 @@ function PanelShell({ kind, children }: { kind: "user" | "admin"; children: Reac
   const closeNav = useCallback(() => setMobile(false), []);
   // team members only see the sections their role can use
   const TEAM_HIDE: Record<string, string[]> = { admin: ["/panel/account", "/panel/affiliate"], tech: ["/panel/billing", "/panel/account", "/panel/affiliate"], billing: ["/panel/build", "/panel/servers", "/panel/monitor", "/panel/apps", "/panel/databases", "/panel/db-ask", "/panel/wordpress", "/panel/geo", "/panel/storage", "/panel/ai", "/panel/inquiry", "/panel/mail", "/panel/hosting", "/panel/domains", "/panel/devops", "/panel/keys", "/panel/account", "/panel/affiliate"] };
-  const nav = kind === "admin" ? ADMIN_NAV : USER_NAV.filter((n) => !session?.teamRole || !TEAM_HIDE[session.teamRole].includes(n.href));
+  // staff see the pages their role can open (src/lib/rbac.ts); the server refuses the rest regardless
+  const nav = kind === "admin" ? ADMIN_NAV.filter((n) => canOpen(session?.staffRole, n.href)) : USER_NAV.filter((n) => !session?.teamRole || !TEAM_HIDE[session.teamRole].includes(n.href));
   const active = nav.slice().sort((a, b) => b.href.length - a.href.length).find((n) => path === n.href || path.startsWith(n.href + "/")) || nav[0];
   const user = byId(db.users, myId)!;
   const me = kind === "admin" ? { name: session?.name || "مدیر سیستم" } : user;
@@ -149,7 +152,7 @@ function PanelShell({ kind, children }: { kind: "user" | "admin"; children: Reac
       <div className="h-16 px-5 flex items-center justify-between gap-2 border-b border-white/[0.07] shrink-0">
         <Link href="/" aria-label="گره، بازگشت به سایت"><Wordmark size={30} sub={false} /></Link>
         <span className="flex items-center gap-1.5">
-          <Badge tone={kind === "admin" ? "violet" : "blue"}>{kind === "admin" ? "مدیریت" : "کاربری"}</Badge>
+          <Badge tone={kind === "admin" ? "violet" : "blue"}>{kind === "admin" ? staffRoleLabel(session?.staffRole) : "کاربری"}</Badge>
           {close && <button type="button" data-close onClick={close} aria-label="بستن منو" className="-me-2 w-10 h-10 grid place-items-center rounded-xl text-white/70 hover:text-white hover:bg-white/10"><Icon name="x" size={18} /></button>}
         </span>
       </div>
@@ -224,7 +227,9 @@ function PanelShell({ kind, children }: { kind: "user" | "admin"; children: Reac
             <AsyncButton className={BTN_G + BTN_SM} onClick={async () => { await api.team.switchTo(null); router.push("/panel"); }}>بازگشت به حساب خودم</AsyncButton>
           </div></div>
         )}
-        <main id="main" key={path} className={"fade-page py-4 max-sm:pb-24 sm:py-8 " + PANEL_COLUMN}>{children}</main>
+        <main id="main" key={path} className={"fade-page py-4 max-sm:pb-24 sm:py-8 " + PANEL_COLUMN}>{kind === "admin" && !canOpen(session?.staffRole, path)
+          ? <Empty icon="lock" title="نقش شما به این بخش دسترسی ندارد" text={"نقش فعلی: " + staffRoleLabel(session?.staffRole) + ". اگر به این بخش نیاز دارید، از مدیر کل بخواهید نقشتان را تغییر دهد."} action={<Link href="/admin/access" className={BTN_G + BTN_MD}>دیدن دسترسی‌های من</Link>} />
+          : children}</main>
       </div>
       {kind === "user" && <AssistantLauncher />}
       {kind === "admin" && session?.role === "admin" && (!session.actorId || session.actorId === session.userId) && <AssistantLauncher staff />}

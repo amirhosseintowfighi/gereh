@@ -2,7 +2,7 @@
    (../demo-seed.ts). */
 import "server-only";
 import { z } from "zod";
-import { actor, method, needStaff, needUser } from "../ctx";
+import { actor, hasPerm, method, needStaff, needUser } from "../ctx";
 import { adminDashboardStats, trafficSummary } from "../dashboard";
 import { CLEANUP_CONFIRM, findSeedRows, removeSeedRows } from "../demo-seed";
 import { sendEmail } from "../messaging";
@@ -13,7 +13,9 @@ export const realDataRpc = {
   /** every staff role sees the dashboard (viewer included), like the rest of the admin state */
   "admin.dashboardStats": method(z.tuple([]), async (ctx) => {
     if (needUser(ctx).user.role !== "admin") fail("اجازه این کار را ندارید.", 403);
-    return adminDashboardStats(ctx.db);
+    const s = await adminDashboardStats(ctx.db);
+    // revenue is a finance report: only roles that may read reports or billing get the figures
+    return hasPerm(ctx, "reports:view") || hasPerm(ctx, "billing:view") ? s : { ...s, revenue: { ...s.revenue, gross: [], total: 0, hidden: true } };
   }),
   "servers.trafficSummary": method(z.tuple([]), async (ctx) => trafficSummary(ctx.db, needUser(ctx).uid)),
   "admin.seedRows": method(z.tuple([]), async (ctx) => { needStaff(ctx, "settings"); return findSeedRows(ctx.db); }),

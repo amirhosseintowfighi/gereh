@@ -3,6 +3,10 @@
 import { refresh } from "./store";
 import type { Check, OrderDetail, SearchHit, TxFilter, UserActivity, UserOrders, UserServices, UserSummary, UserUsage } from "./admin-detail";
 
+/** one audit log entry as the server pages it (src/server/audit-log.ts) */
+export type AuditRow = { id: string; at: string; actor: string; actorId: string; action: string; entity: string; target: string; reason: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; result: string; ip: string; requestId: string };
+export type AuditQuery = { q?: string; actorId?: string; entity?: string; target?: string; result?: "ok" | "noop" | "error"; from?: string; to?: string; offset?: number; limit?: number };
+
 async function rpc<T = void>(name: string, args: unknown[], write = true): Promise<T> {
   let res: Response;
   try {
@@ -29,6 +33,8 @@ export const adminDetailApi = {
   activity: (id: string, offset = 0) => read<UserActivity>("admin.userDetail", id, "activity", { offset }),
   txCsv: (id: string, tx: TxFilter) => read<string>("admin.userTxCsv", id, tx),
   search: (q: string) => read<SearchHit[]>("admin.search", q),
-  resetTwofa: (id: string) => write("admin.resetTwofa", id),
+  resetTwofa: (id: string, reason: string) => write("admin.resetTwofa", id, reason),
   notifyUser: (id: string, text: string) => write("admin.notifyUser", id, text),
+  history: (id: string, offset = 0) => read<{ total: number; offset: number; limit: number; rows: AuditRow[] }>("admin.userHistory", id, { offset }),
+  audit: (f: AuditQuery) => read<{ total: number; offset: number; limit: number; rows: AuditRow[]; actors: { id: string; name: string }[] }>("admin.auditList", f),
 };

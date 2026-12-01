@@ -5,7 +5,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { BILLING, type Sku } from "@/lib/catalog";
 import { faDateTime, addMonths } from "@/lib/jalali";
-import { actor, method, needStaff, type Ctx } from "../ctx";
+import { needReason } from "../admin-ops";
+import { actor, method, needPerm, needStaff, type Ctx } from "../ctx";
 import { hosting, jobs, planMap, plans, servers, transactions, users, domains, osTemplates, vpsRelayout } from "../db/schema";
 import { enqueue } from "../jobs";
 import { getLocations, locationGroup } from "../locations";
@@ -105,7 +106,7 @@ async function deliverServer(ctx: Ctx, o: Awaited<ReturnType<typeof order>>, d: 
 
 export const provisioningRpc = {
   "provisioning.list": method(z.tuple([]), async (ctx) => {
-    needStaff(ctx, "services");
+    needPerm(ctx, "services:view");
     return (await listUndelivered(ctx.db)).map((u) => ({ ...u, at: faDateTime(new Date(u.createdAt)), ageMin: Math.round((Date.now() - new Date(u.createdAt).getTime()) / 60_000) }));
   }),
 
@@ -168,7 +169,8 @@ export const provisioningRpc = {
 
   /** refunds the order line (incl. VAT, minus its coupon share) to the wallet and closes the order */
   "provisioning.refund": method(z.tuple([key, z.string().max(300)]), async (ctx, [k, note]) => {
-    needStaff(ctx, "billing");
+    needPerm(ctx, "billing:refund");
+    needReason(note);
     const o = await order(ctx, k);
     if (o.resolved) fail("این سفارش قبلا بسته شده است.");
     if (o.srv?.vpsid) fail("برای این سفارش VPS ساخته شده است؛ ابتدا سرور را از «سرویس‌ها» حذف کنید.");

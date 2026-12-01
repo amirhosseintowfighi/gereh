@@ -6,7 +6,8 @@ export type AdminDashboardStats = {
   signups: { period: string; labels: string[]; counts: number[]; total: number };
   customers: { total: number; active: number };
   /** gross (with VAT) of paid invoices per Jalali month, Toman */
-  revenue: { period: string; labels: string[]; gross: number[]; total: number };
+  /** hidden: the role may not read revenue (figures are left out on the server) */
+  revenue: { period: string; labels: string[]; gross: number[]; total: number; hidden?: boolean };
   /** null when no ticket was answered in the period */
   firstResponse: { period: string; minutes: number | null; tickets: number };
 };

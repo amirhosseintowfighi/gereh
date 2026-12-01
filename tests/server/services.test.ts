@@ -22,7 +22,7 @@ describe("servers: ownership and state", () => {
     expect(await fails("servers.reinstall", "srv-1042", "Debian 12")).toContain("معلق");
     expect(await fails("servers.addRule", "srv-1042", { proto: "TCP", port: "22", source: "0.0.0.0/0", action: "allow", note: "" })).toContain("معلق");
     await asAdmin();
-    await call("servers.setStatus", "srv-1042", "running");
+    await call("servers.setStatus", "srv-1042", "running", "بدهی پرداخت شد");
     expect((await d.select().from(servers).where(eq(servers.id, "srv-1042")))[0].status).toBe("running");
   });
 
@@ -134,13 +134,13 @@ describe("staff roles", () => {
   it("support staff can answer tickets but cannot touch billing or settings", async () => {
     await login("kaveh@gereh.net");
     await call("tickets.reply", "TK-3030", "در حال بررسی", "staff");
-    expect(await fails("billing.refund", "INV-14031")).toContain("نقش شما");
+    expect(await fails("billing.refund", "INV-14031", "تست")).toContain("نقش شما");
     expect(await fails("admin.saveSettings", { tax: 9 })).toContain("نقش شما");
   });
 
   it("finance staff can refund but not edit products", async () => {
     await login("shima@gereh.net");
-    await call("billing.refund", "INV-14031");
+    await call("billing.refund", "INV-14031", "تست بازگشت وجه");
     expect(await fails("admin.updatePlan", "cloud", "c1", { price: 1 })).toContain("نقش شما");
   });
 
@@ -154,7 +154,7 @@ describe("staff roles", () => {
 
   it("admin balance adjustments cannot go negative and are ledgered", async () => {
     await asAdmin();
-    expect(await fails("admin.adjustBalance", "u1", -999_999_999, "x")).toContain("منفی");
-    await call("admin.adjustBalance", "u1", 100000, "جبران قطعی");
+    expect(await fails("admin.adjustBalance", "u1", -999_999_999, "کسر نادرست", "key-negative-000000001")).toContain("منفی");
+    await call("admin.adjustBalance", "u1", 100000, "جبران قطعی", "key-credit-0000000001");
   });
 });

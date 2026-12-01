@@ -28,6 +28,7 @@ export function AdminCharts({ x }: { x: ReturnType<typeof useAdminStats> }) {
       <Card title="درآمد ماهانه (با مالیات)" icon="trending-up" action={<span className="text-xs text-white/55">{s ? s.revenue.period + "، میلیون تومان" : "میلیون تومان"}</span>}>
         {x.error ? <Empty icon="circle-alert" title="بارگذاری نشد" text={x.error} />
           : !s ? <Loading />
+          : s.revenue.hidden ? <Empty icon="lock" title="برای نقش شما نمایش داده نمی‌شود" text="درآمد بخشی از گزارش مالی است و فقط برای نقش‌هایی که گزارش‌ها یا مالی را می‌بینند نمایش داده می‌شود." />
           : !anyRevenue ? <Empty icon="trending-up" title={NO_DATA} text="هنوز صورتحساب پرداخت‌شده‌ای در این بازه نیست؛ با اولین پرداخت، درآمد هر ماه از صورتحساب‌های پرداخت‌شده این‌جا رسم می‌شود." />
           : <AreaChart data={s.revenue.gross.map(mil)} labels={s.revenue.labels} unit="میلیون تومان" height={230} fmt={(v) => fa(v, 1)} />}
       </Card>

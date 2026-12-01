@@ -121,7 +121,7 @@ describe("staff still settle normally", () => {
     const id = await createInvoice(d, "u1", [{ desc: "x", amount: 1000 }], { fulfil: [{ type: "renew", kind: "server", id: "srv-gone", months: 1 }] });
     await cancelOpenRenewals(d, "server", "srv-gone");
     await asAdmin();
-    expect(await fails("billing.markPaid", id)).toContain("لغو");
+    expect(await fails("billing.markPaid", id, "کارت‌به‌کارت")).toContain("لغو");
     expect((await d.select().from(jobs).where(eq(jobs.type, "provision.server")))).toHaveLength(0);
   });
 });

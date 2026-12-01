@@ -9,7 +9,9 @@ import { LOCS, locLabel, type Loc } from "@/lib/catalog";
 import { useLocs } from "@/lib/use-locs";
 import { BTN_G, BTN_MD, BTN_P, BTN_SM, INPUT, INPUT_BASE, TEXTAREA } from "@/lib/cls";
 import { EMAIL_RE, PHONE_RE, fa, nowFa, toEnDigits, toman } from "@/lib/format";
-import { api, byId, invGross, useDB, type Coupon, type Invoice } from "@/lib/store";
+import { api, byId, invGross, opKey, useDB, type Coupon, type Invoice } from "@/lib/store";
+import type { Perm } from "@/lib/rbac";
+import { AdminAuditLog, StaffManager, useCan } from "./admin-access";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
 import { Badge, Card, Empty, Field, Meter, STATUS, StatusBadge } from "../ui";
@@ -26,6 +28,7 @@ const amountInput = (v: string) => toEnDigits(v).replace(/\D/g, "");
 /* ================= dashboard ================= */
 export function AdminDashboard() {
   const db = useDB();
+  const canDo = useCan();
   const stats = useAdminStats();
   const st = stats.data;
   const fr = st?.firstResponse;
@@ -35,9 +38,9 @@ export function AdminDashboard() {
   return (
     <div>
       <PageTitle title="داشبورد مدیریت" sub={"گزارش لحظه‌ای، " + nowFa()} action={<Link href="/admin/announcements" className={BTN_G + BTN_MD}><Icon name="megaphone" size={16} /> اطلاعیه جدید</Link>} />
-      <UndeliveredCard />
+      {canDo("services:view") && <UndeliveredCard />}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard icon="trending-up" label="پرداخت‌های ثبت‌شده" value={paid} suffix="تومان" sub="مجموع صورتحساب‌های پرداخت‌شده" tone="up" href="/admin/billing" />
+        {canDo("billing:view") && <StatCard icon="trending-up" label="پرداخت‌های ثبت‌شده" value={paid} suffix="تومان" sub="مجموع صورتحساب‌های پرداخت‌شده" tone="up" href="/admin/billing" />}
         <StatCard icon="users" label="مشتریان فعال" value={customers.filter((u) => u.status === "active").length} sub={fa(customers.filter((u) => u.status !== "deleted").length) + " مشتری در مجموع، بدون کارکنان"} href="/admin/users" />
         <StatCard icon="server" label="سرویس‌ها" value={db.servers.length + db.hosting.length + db.domains.length} sub={fa(db.servers.filter((s) => s.status === "running").length) + " سرور در حال اجرا"} href="/admin/services" />
         <StatCard icon="message-circle" label="تیکت‌های در انتظار" value={openT.length} sub={!fr ? "" : fr.minutes === null ? "اولین پاسخ: هنوز داده‌ای ثبت نشده" : "میانگین اولین پاسخ " + (fr.minutes >= 60 ? fa(Math.round(fr.minutes / 6) / 10, 1) + " ساعت" : fa(fr.minutes) + " دقیقه") + "، " + fr.period} tone={openT.length > 5 ? "down" : ""} href="/admin/tickets" />
@@ -63,9 +66,10 @@ export function AdminDashboard() {
 /* ================= users ================= */
 export function AdminUsers() {
   const db = useDB(); const router = useRouter();
-  const { notify } = useApp();
+  const { notify, prompt } = useApp();
+  const canDo = useCan();
   const [sel, setSel] = useState<string | null>(null);
-  const [adj, setAdj] = useState({ amount: "", reason: "" });
+  const [adj, setAdj] = useState(() => ({ amount: "", reason: "", key: opKey() }));
   const [newU, setNewU] = useState<{ name: string; email: string; phone: string } | null>(null);
   const u = sel ? byId(db.users, sel) : undefined;
   const customers = db.users.filter((x) => x.role === "user");
@@ -82,7 +86,7 @@ export function AdminUsers() {
           { key: "kyc", label: "احراز", render: (r) => <StatusBadge s={r.kyc} /> },
           { key: "status", label: "وضعیت", render: (r) => <StatusBadge s={r.status} /> },
           { key: "joined", label: "عضویت", sortable: true },
-          { key: "a", label: "", className: "text-end", render: (r) => <button type="button" onClick={(e) => { e.stopPropagation(); setSel(r.id); setAdj({ amount: "", reason: "" }); }} className={ICON_BTN} aria-label={"اقدامات سریع " + r.name}><Icon name="settings-2" size={17} /></button> },
+          { key: "a", label: "", className: "text-end", render: (r) => <button type="button" onClick={(e) => { e.stopPropagation(); setSel(r.id); setAdj({ amount: "", reason: "", key: opKey() }); }} className={ICON_BTN} aria-label={"اقدامات سریع " + r.name}><Icon name="settings-2" size={17} /></button> },
         ]} />
       <SideDrawer open={!!u} onClose={() => setSel(null)} title="جزئیات کاربر">
         {u && <>
@@ -92,15 +96,15 @@ export function AdminUsers() {
           <div className="mt-6 space-y-2">
             <div className="text-xs text-white/55 mb-2">اقدامات</div>
             <div className="grid grid-cols-2 gap-2">
-              {u.status === "suspended"
+              {canDo("users:manage") && (u.status === "suspended"
                 ? <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { status: "active" }); notify("حساب فعال شد"); }}><Icon name="circle-check" size={16} /> فعال‌سازی</AsyncButton>
-                : <AsyncButton danger confirmText={"حساب " + u.name + " معلق شود؟ همه سرویس‌ها متوقف می‌شوند."} onClick={async () => { await api.admin.updateUser(u.id, { status: "suspended" }); notify("حساب معلق شد"); }}><Icon name="ban" size={16} /> تعلیق حساب</AsyncButton>}
-              {u.kyc !== "verified" && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { kyc: "verified" }); notify("احراز هویت تأیید شد"); }}><Icon name="fingerprint" size={16} /> تأیید احراز</AsyncButton>}
-              <AsyncButton className={BTN_G + BTN_MD} confirmText={"با حساب " + u.name + " وارد پنل کاربری شوید؟ این کار در گزارش فعالیت ثبت می‌شود."} onClick={async () => { await api.admin.impersonate(u.id); notify("اکنون پنل " + u.name + " را می‌بینید", "user-round"); router.push("/panel"); }}><Icon name="eye" size={16} /> ورود به‌جای کاربر</AsyncButton>
-              <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.auth.forgot(u.email); notify("ایمیل بازیابی رمز ارسال شد", "mail"); }}><Icon name="mail" size={16} /> ارسال بازیابی رمز</AsyncButton>
+                : <AsyncButton danger onClick={async () => { const why = await prompt("دلیل تعلیق حساب " + u.name, { title: "تعلیق حساب", ok: "تعلیق", hint: "ورود مشتری مسدود و نشست‌هایش بسته می‌شود. سرویس‌ها خودکار متوقف نمی‌شوند؛ برای آن هر سرویس را جدا معلق کنید." }); if (why === null) return; await api.admin.updateUser(u.id, { status: "suspended" }, why); notify("حساب معلق شد"); }}><Icon name="ban" size={16} /> تعلیق حساب</AsyncButton>)}
+              {canDo("users:manage") && u.kyc !== "verified" && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { kyc: "verified" }); notify("احراز هویت تأیید شد"); }}><Icon name="fingerprint" size={16} /> تأیید احراز</AsyncButton>}
+              {canDo("users:impersonate") && <AsyncButton className={BTN_G + BTN_MD} confirmText={"با حساب " + u.name + " وارد پنل کاربری شوید؟ این کار در گزارش فعالیت ثبت می‌شود."} onClick={async () => { await api.admin.impersonate(u.id); notify("اکنون پنل " + u.name + " را می‌بینید", "user-round"); router.push("/panel"); }}><Icon name="eye" size={16} /> ورود به‌جای کاربر</AsyncButton>}
+              {canDo("users:manage") && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.auth.forgot(u.email); notify("ایمیل بازیابی رمز ارسال شد", "mail"); }}><Icon name="mail" size={16} /> ارسال بازیابی رمز</AsyncButton>}
             </div>
           </div>
-          <form className="mt-6 rounded-2xl bg-white/[0.03] border border-white/[0.08] p-4" onSubmit={(e) => e.preventDefault()}>
+          {canDo("billing:adjust") && <form className="mt-6 rounded-2xl bg-white/[0.03] border border-white/[0.08] p-4" onSubmit={(e) => e.preventDefault()}>
             <div className="text-sm font-bold mb-3 flex items-center gap-2"><Icon name="wallet" size={16} className="acc" />تغییر موجودی</div>
             <div className="grid grid-cols-2 gap-2">
               <input value={adj.amount} onChange={(e) => setAdj((s) => ({ ...s, amount: e.target.value }))} dir="ltr" inputMode="numeric" aria-label="مبلغ تغییر (منفی برای کسر)" placeholder="+500000 / -200000" className={INPUT + " text-start tabular"} />
@@ -111,9 +115,9 @@ export function AdminUsers() {
               if (!n) throw new Error("مبلغ معتبر وارد کنید.");
               if (!adj.reason.trim()) throw new Error("دلیل را بنویسید.");
               if (u.balance + n < 0) throw new Error("موجودی نمی‌تواند منفی شود.");
-              await api.admin.adjustBalance(u.id, n, adj.reason.trim()); setAdj({ amount: "", reason: "" }); notify("موجودی به‌روز شد", "wallet");
+              const x = await api.admin.adjustBalance(u.id, n, adj.reason.trim(), adj.key); setAdj({ amount: "", reason: "", key: opKey() }); notify(x.duplicate ? "این تغییر قبلاً ثبت شده بود" : "موجودی به‌روز شد", "wallet");
             }}>اعمال</AsyncButton></div>
-          </form>
+          </form>}
           <div className="mt-6">
             <div className="text-xs text-white/55 mb-2">سرویس‌های کاربر</div>
             {(() => {
@@ -146,15 +150,26 @@ export function AdminUsers() {
 /* ================= services ================= */
 export function AdminServices() {
   const db = useDB();
-  const { notify, confirm } = useApp();
+  const { notify, confirm, prompt } = useApp();
+  const canDo = useCan();
   const [tab, setTab] = useState("servers");
   const owner = (id: string) => <UserLink id={id} name={byId(db.users, id)?.name || "—"} />;
   const actions = (kind: "servers" | "hosting", r: { id: string; status: string; name?: string; domain?: string }) => (
     <Menu label="اقدامات" triggerClass={ICON_BTN} trigger={<Icon name="settings-2" size={17} />} items={[
-      r.status !== "suspended" && { icon: "ban", label: "تعلیق", danger: true, run: async () => { if (!(await confirm("سرویس " + (r.name || r.domain) + " معلق شود؟", { danger: true, ok: "تعلیق" }))) return; if (kind === "servers") await api.servers.setStatus(r.id, "suspended"); else await api.hosting.setStatus(r.id, "suspended"); notify("سرویس معلق شد"); } },
-      r.status === "suspended" && { icon: "circle-check", label: "رفع تعلیق", run: async () => { if (kind === "servers") await api.servers.setStatus(r.id, "running"); else await api.hosting.setStatus(r.id, "active"); notify("سرویس فعال شد"); } },
-      kind === "servers" && { icon: "refresh-cw", label: "همگام‌سازی از Virtualizor", run: async () => { const x = await api.servers.sync(r.id); notify(x.state === "missing" ? "در Virtualizor پیدا نشد" : x.changes.length ? x.changes.join("، ") : "بدون تغییر", "refresh-cw"); } },
-      kind === "servers" && r.status === "running" && { icon: "refresh-cw", label: "ری‌استارت اجباری", run: async () => { if (!(await confirm("سرور " + r.name + " ری‌استارت اجباری شود؟", { danger: true }))) return; await api.servers.power(r.id, "reboot"); notify("ری‌استارت شد"); } },
+      canDo("services:manage") && r.status !== "suspended" && { icon: "ban", label: "تعلیق", danger: true, run: async () => {
+        const why = await prompt("دلیل تعلیق " + (r.name || r.domain), { title: "تعلیق سرویس", ok: "تعلیق", hint: "سرویس مشتری از دسترس خارج می‌شود تا رفع تعلیق شود. دلیل در گزارش فعالیت و سابقهٔ کاربر ثبت می‌شود." });
+        if (why === null) return;
+        const x = kind === "servers" ? await api.servers.setStatus(r.id, "suspended", why) : await api.hosting.setStatus(r.id, "suspended", why);
+        notify(x.changed ? "سرویس معلق شد" : "سرویس از قبل معلق بود");
+      } },
+      canDo("services:manage") && r.status === "suspended" && { icon: "circle-check", label: "رفع تعلیق", run: async () => {
+        const why = await prompt("دلیل رفع تعلیق " + (r.name || r.domain), { title: "رفع تعلیق سرویس", ok: "رفع تعلیق" });
+        if (why === null) return;
+        const x = kind === "servers" ? await api.servers.setStatus(r.id, "running", why) : await api.hosting.setStatus(r.id, "active", why);
+        notify(x.changed ? "سرویس فعال شد" : "سرویس از قبل فعال بود");
+      } },
+      kind === "servers" && canDo("services:manage") && { icon: "refresh-cw", label: "همگام‌سازی از Virtualizor", run: async () => { const x = await api.servers.sync(r.id); notify(x.state === "missing" ? "در Virtualizor پیدا نشد" : x.changes.length ? x.changes.join("، ") : "بدون تغییر", "refresh-cw"); } },
+      kind === "servers" && canDo("services:manage") && r.status === "running" && { icon: "refresh-cw", label: "ری‌استارت اجباری", run: async () => { if (!(await confirm("سرور " + r.name + " ری‌استارت اجباری شود؟", { danger: true }))) return; await api.servers.power(r.id, "reboot"); notify("ری‌استارت شد"); } },
     ]} />
   );
   return (
@@ -197,15 +212,16 @@ export function AdminServices() {
 /* ================= billing ================= */
 export function AdminBilling() {
   const db = useDB();
-  const { notify, confirm } = useApp();
+  const { notify, prompt } = useApp();
   const [view, setView] = useState<Invoice | null>(null);
-  const [create, setCreate] = useState<{ userId: string; desc: string; amount: string } | null>(null);
+  const [create, setCreate] = useState<{ userId: string; desc: string; amount: string; key: string } | null>(null);
+  const canDo = useCan();
   const owner = (id: string) => <UserLink id={id} name={byId(db.users, id)?.name || "—"} />;
   const gross = (i: Invoice) => invGross(i, db.settings.tax);
   const sum = (st: string) => db.invoices.filter((i) => i.status === st).reduce((s, i) => s + gross(i), 0);
   return (
     <div>
-      <PageTitle title="مالی" sub="صورتحساب‌ها، پرداخت‌ها و بازگشت وجه" action={<button type="button" onClick={() => setCreate({ userId: db.users.find((u) => u.role === "user")?.id || "", desc: "", amount: "" })} className={BTN_P + BTN_MD}><Icon name="plus" size={16} /> صورتحساب دستی</button>} />
+      <PageTitle title="مالی" sub="صورتحساب‌ها، پرداخت‌ها و بازگشت وجه" action={<button type="button" onClick={() => setCreate({ userId: db.users.find((u) => u.role === "user")?.id || "", desc: "", amount: "", key: opKey() })} className={BTN_P + BTN_MD}><Icon name="plus" size={16} /> صورتحساب دستی</button>} />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-4">
         <StatCard icon="circle-check" label="پرداخت‌شده" value={sum("paid")} suffix="تومان" />
         <StatCard icon="clock" label="در انتظار پرداخت" value={sum("unpaid")} suffix="تومان" />
@@ -223,9 +239,17 @@ export function AdminBilling() {
           { key: "a", label: "", className: "text-end", render: (r) => (
             <Menu label={"اقدامات " + r.id} triggerClass={ICON_BTN} trigger={<Icon name="settings-2" size={17} />} items={[
               { icon: "file-text", label: "مشاهده", run: () => setView(r) },
-              (r.status === "unpaid" || r.status === "overdue") && { icon: "circle-check", label: "علامت پرداخت‌شده", run: async () => { if (await confirm("صورتحساب " + r.id + " پرداخت‌شده علامت بخورد؟")) { await api.billing.markPaid(r.id); notify("علامت‌گذاری شد"); } } },
-              (r.status === "unpaid" || r.status === "overdue") && { icon: "mail", label: "ارسال یادآوری", run: async () => { await api.billing.remind(r.id); notify("یادآوری پرداخت برای " + (byId(db.users, r.userId)?.name || "مشتری") + " ارسال شد", "mail"); } },
-              r.status === "paid" && { icon: "refresh-cw", label: "بازگشت وجه", danger: true, run: async () => { if (await confirm("مبلغ " + toman(invGross(r, db.settings.tax)) + " به کیف پول مشتری بازگردانده شود؟", { danger: true, ok: "بازگشت وجه" })) { await api.billing.refund(r.id); notify("بازگشت وجه انجام شد"); } } },
+              canDo("billing:adjust") && (r.status === "unpaid" || r.status === "overdue") && { icon: "circle-check", label: "ثبت پرداخت دستی (خارج از درگاه)", run: async () => {
+                const why = await prompt("شمارهٔ پیگیری یا توضیح پرداخت " + r.id, { title: "ثبت پرداخت دستی", ok: "ثبت پرداخت", hint: "فقط برای پولی که واقعاً خارج از درگاه (مثلاً کارت‌به‌کارت) دریافت شده است. سفارش این صورتحساب تحویل داده می‌شود و ثبت دستی در گزارش فعالیت می‌ماند." });
+                if (why === null) return;
+                await api.billing.markPaid(r.id, why); notify("پرداخت دستی ثبت شد");
+              } },
+              canDo("billing:manage") && (r.status === "unpaid" || r.status === "overdue") && { icon: "mail", label: "ارسال یادآوری", run: async () => { await api.billing.remind(r.id); notify("یادآوری پرداخت برای " + (byId(db.users, r.userId)?.name || "مشتری") + " ارسال شد", "mail"); } },
+              canDo("billing:refund") && r.status === "paid" && { icon: "refresh-cw", label: "بازگشت وجه به کیف پول", danger: true, run: async () => {
+                const why = await prompt("دلیل بازگشت " + toman(invGross(r, db.settings.tax)) + " بابت " + r.id + " به کیف پول " + (byId(db.users, r.userId)?.name || "مشتری"), { title: "بازگشت وجه", ok: "بازگشت وجه", hint: "مبلغ به کیف پول گره برمی‌گردد، نه به کارت بانکی؛ سرویس متوقف نمی‌شود و پورسانت معرف پس گرفته نمی‌شود." });
+                if (why === null) return;
+                await api.billing.refund(r.id, why); notify("بازگشت وجه انجام شد");
+              } },
             ]} />
           ) },
         ]} />
@@ -235,7 +259,7 @@ export function AdminBilling() {
           if (!create) return;
           const a = +amountInput(create.amount);
           if (!create.desc.trim() || !a) throw new Error("شرح و مبلغ لازم است.");
-          await api.billing.createInvoice({ userId: create.userId, due: nowFa(), items: [{ desc: create.desc.trim(), amount: a }] }); setCreate(null); notify("صورتحساب صادر شد", "receipt");
+          await api.billing.createInvoice({ userId: create.userId, due: nowFa(), items: [{ desc: create.desc.trim(), amount: a }] }, create.key); setCreate(null); notify("صورتحساب صادر شد", "receipt");
         }}>صدور</AsyncButton><button type="button" onClick={() => setCreate(null)} className={BTN_G + BTN_MD}>انصراف</button></>}>
         {create && <div className="space-y-4">
           <Field label="مشتری"><Select value={create.userId} label="مشتری" onChange={(v) => setCreate((s) => s && { ...s, userId: v })} options={db.users.filter((u) => u.role === "user").map((u) => ({ value: u.id, label: u.name + " (" + u.email + ")" }))} /></Field>
@@ -631,32 +655,24 @@ export function AdminAnnouncements() {
 }
 
 export function AdminAudit() {
-  const db = useDB();
-  return (
-    <div>
-      <PageTitle title="گزارش فعالیت" sub="همه تغییرات مدیران ثبت می‌شود." />
-      <DataTable rows={db.audit} searchKeys={["actor", "action", "target"]} pageSize={12}
-        columns={[
-          { key: "at", label: "زمان" }, { key: "actor", label: "کاربر", render: (r) => <span className="font-bold">{r.actor}</span> },
-          { key: "action", label: "اقدام" }, { key: "target", label: "هدف", render: (r) => <span className="mono text-xs text-white/60">{r.target}</span> },
-          { key: "ip", label: "IP", render: (r) => <span className="mono text-xs text-white/55">{r.ip}</span> },
-        ]} />
-    </div>
-  );
+  return <AdminAuditLog />;
 }
 
 export function AdminSettings() {
   const db = useDB();
-  const { notify, confirm } = useApp();
-  const [tab, setTab] = useState("general");
+  const { notify } = useApp();
+  const canDo = useCan();
+  // each tab follows its server permission: general/notify/support-ai "settings", finance "billing", staff "staff"
+  const tabs = [{ id: "general", label: "عمومی", icon: "settings-2", p: "settings:manage" }, { id: "finance", label: "مالی و درگاه", icon: "wallet", p: "billing:manage" }, { id: "notify", label: "پیامک و ایمیل", icon: "mail", p: "settings:manage" }, { id: "staff", label: "مدیران و دسترسی", icon: "users", p: "staff:manage" }, { id: "support-ai", label: "پشتیبانی AI", icon: "sparkles", p: "settings:manage" }].filter((x) => canDo(x.p as Perm));
+  const [picked, setTab] = useState("");
+  const tab = tabs.some((x) => x.id === picked) ? picked : tabs[0]?.id ?? "";
   const [s, setS] = useState(db.settings);
-  const [st, setSt] = useState<{ name: string; email: string; role: string } | null>(null);
   const [smsKey, setSmsKey] = useState("");
   const save = async (patch: Partial<typeof s> & { smsKey?: string }) => { await api.admin.saveSettings(patch); notify("تنظیمات ذخیره شد"); };
   return (
     <div>
       <PageTitle title="تنظیمات سیستم" />
-      <div className="mb-5"><Tabs size="sm" value={tab} onChange={setTab} label="بخش تنظیمات" options={[{ id: "general", label: "عمومی", icon: "settings-2" }, { id: "finance", label: "مالی و درگاه", icon: "wallet" }, { id: "notify", label: "پیامک و ایمیل", icon: "mail" }, { id: "staff", label: "مدیران و دسترسی", icon: "users" }, { id: "support-ai", label: "پشتیبانی AI", icon: "sparkles" }]} /></div>
+      <div className="mb-5"><Tabs size="sm" value={tab} onChange={setTab} label="بخش تنظیمات" options={tabs.map(({ p: _p, ...x }) => x)} /></div>
       <div key={tab} className="fade-in" role="tabpanel">
         {tab === "support-ai" && <SupportAiSettingsCard />}
         {tab === "general" && <div className="mb-4"><SeedDataCard /></div>}
@@ -716,24 +732,7 @@ export function AdminSettings() {
         {tab === "notify" && (
           <BotAdminCard />
         )}
-        {tab === "staff" && <>
-          <Card title="مدیران" icon="users" pad="p-3 sm:p-4" action={<button type="button" onClick={() => setSt({ name: "", email: "", role: "پشتیبانی فنی" })} className={BTN_P + BTN_SM}><Icon name="plus" size={14} /> افزودن مدیر</button>}>
-            {db.staff.map((m) => (
-              <div key={m.id} className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-white/[0.03]">
-                <div className="flex items-center gap-3"><span className="w-9 h-9 rounded-xl tile grid place-items-center font-black text-sm" aria-hidden="true">{m.name[0]}</span><div><div className="text-sm font-bold">{m.name}</div><div className="text-[11px] text-white/55 ltr text-end">{m.email}</div></div></div>
-                <div className="flex items-center gap-2"><Badge tone={m.role === "مدیر کل" ? "violet" : "gray"}>{m.role}</Badge>{m.role !== "مدیر کل" && <IconBtn icon="trash-2" label={"حذف " + m.name} className="hover:text-rose-300" onClick={async () => { if (await confirm(m.name + " از مدیران حذف شود؟", { danger: true, ok: "حذف" })) { await api.admin.removeStaff(m.id); notify("مدیر حذف شد"); } }} />}</div>
-              </div>
-            ))}
-          </Card>
-          <Modal open={!!st} onClose={() => setSt(null)} title="افزودن مدیر" icon="user-plus"
-            footer={<><AsyncButton onClick={async () => { if (!st) return; if (st.name.trim().length < 2 || !st.email.trim()) throw new Error("نام و ایمیل لازم است."); await api.admin.addStaff({ ...st, name: st.name.trim(), email: st.email.trim().toLowerCase() }); setSt(null); notify("مدیر اضافه شد"); }}>افزودن</AsyncButton><button type="button" onClick={() => setSt(null)} className={BTN_G + BTN_MD}>انصراف</button></>}>
-            {st && <div className="space-y-4">
-              <Field label="نام"><input value={st.name} onChange={(e) => setSt((x) => x && { ...x, name: e.target.value })} className={INPUT} /></Field>
-              <Field label="ایمیل"><input type="email" value={st.email} onChange={(e) => setSt((x) => x && { ...x, email: e.target.value })} dir="ltr" className={INPUT + " text-start"} /></Field>
-              <Field label="نقش"><Select value={st.role} label="نقش" onChange={(v) => setSt((x) => x && { ...x, role: v })} options={["مدیر کل", "پشتیبانی فنی", "مالی", "فروش", "فقط مشاهده"]} /></Field>
-            </div>}
-          </Modal>
-        </>}
+        {tab === "staff" && canDo("staff:manage") && <StaffManager />}
       </div>
     </div>
   );

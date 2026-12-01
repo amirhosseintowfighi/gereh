@@ -7,7 +7,7 @@ import type { TicketAiState } from "./support-ai";
 export type Status = string;
 export type Role = "user" | "admin";
 /** fine-grained staff permissions; "owner" implies all */
-export type StaffRole = "owner" | "support" | "finance" | "sales" | "viewer";
+export type StaffRole = "owner" | "ops" | "support" | "finance" | "sales" | "viewer";
 
 export type User = { id: string; name: string; email: string; phone: string; company: string; balance: number; status: Status; kyc: Status; joined: string; services: number; role: Role; referralCode: string; autoPay: boolean };
 export type Official = { name: string; nationalId: string; economicCode: string; address: string; postalCode: string };
@@ -187,7 +187,8 @@ export type ClientDB = {
   activity: { id: string; icon: string; text: string; at: string; ip: string }[];
   nodes: Node[]; locations: import("./catalog").Loc[]; virtGroups: string[]; coupons: Coupon[]; announcements: Announcement[];
   audit: { id: string; actor: string; action: string; target: string; at: string; ip: string }[];
-  staff: { id: string; name: string; email: string; role: string }[];
+  /** staff accounts (only for staff who may manage staff); roleId is the StaffRole, role its label */
+  staff: { id: string; name: string; email: string; role: string; roleId?: StaffRole; active?: boolean; twofa?: boolean; lastSeen?: string; me?: boolean }[];
   settings: Settings;
   plans: Record<"cloud" | "metal" | "hosting", Plan[]>;
   tlds: Tld[];

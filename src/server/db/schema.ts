@@ -17,7 +17,7 @@ export const users = pgTable("users", {
   company: text("company").notNull().default(""),
   passwordHash: text("password_hash"),
   role: text("role", { enum: ["user", "admin"] }).notNull().default("user"),
-  staffRole: text("staff_role", { enum: ["owner", "support", "finance", "sales", "viewer"] }),
+  staffRole: text("staff_role", { enum: ["owner", "ops", "support", "finance", "sales", "viewer"] }),
   balance: money("balance").notNull().default(0),
   status: text("status").notNull().default("active"),
   kyc: text("kyc").notNull().default("none"),
@@ -264,9 +264,21 @@ export const announcements = pgTable("announcements", {
   createdAt: created(),
 });
 
+/** staff actions; append-only (a database trigger refuses UPDATE, DELETE and TRUNCATE, drizzle/0046_admin_audit.sql).
+    before/after hold only non-secret fields (src/server/util.ts redact) */
 export const audit = pgTable("audit", {
   id: text("id").primaryKey(),
   actor: text("actor").notNull(), action: text("action").notNull(), target: text("target").notNull(), ip: text("ip").notNull().default(""),
+  actorId: text("actor_id").notNull().default(""), entity: text("entity").notNull().default(""), reason: text("reason").notNull().default(""),
+  before: jsonb("before").$type<Record<string, unknown> | null>(), after: jsonb("after").$type<Record<string, unknown> | null>(),
+  result: text("result").notNull().default("ok"), requestId: text("request_id").notNull().default(""),
+  createdAt: created(),
+}, (x) => [index("audit_created_idx").on(x.createdAt), index("audit_target_idx").on(x.target)]);
+
+/** idempotency keys of sensitive admin operations (wallet adjustments, manual invoices): a repeated key does nothing */
+export const adminOps = pgTable("admin_ops", {
+  key: text("key").primaryKey(),
+  actorId: text("actor_id").notNull(), method: text("method").notNull(),
   createdAt: created(),
 });
 

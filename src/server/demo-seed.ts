@@ -115,6 +115,8 @@ export async function removeSeedRows(db: DB, by: { actor: string; ip: string }) 
   const removed: Record<string, number> = {};
   let keptUsers: string[] = [];
   await db.transaction(async (tx) => {
+    // the audit log is append-only (drizzle/0046_admin_audit.sql); only this transaction may drop the seed's fake rows
+    await tx.execute(sql`select set_config('gereh.audit_purge', 'on', true)`);
     const users = await seedUsers(tx);
     const u = users.map((x) => x.id);
     for (const s of SPECS) {
