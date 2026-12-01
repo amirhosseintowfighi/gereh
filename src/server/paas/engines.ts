@@ -6,6 +6,7 @@ import "server-only";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { pgExtension, QUERY_LIMIT, QUERY_TIMEOUT_MS, type DbGrant } from "@/lib/dbaas";
 import type { DbSpec } from "./driver";
+import { appSecret } from "../secrets";
 
 type Obj = Record<string, unknown>;
 export type EnvVar = { name: string; value?: string; valueFrom?: Obj };
@@ -88,7 +89,7 @@ export const ENGINES: Record<string, EngineK8s> = {
       return a.length ? a : undefined;
     },
     // stable per database: the member authenticates to itself with it
-    secret: (d): Record<string, string> => (d.replicaSet ? { keyfile: createHmac("sha512", process.env.APP_SECRET || "dev").update("mongo-rs:" + d.id).digest("base64") } : {}),
+    secret: (d): Record<string, string> => (d.replicaSet ? { keyfile: createHmac("sha512", appSecret()).update("mongo-rs:" + d.id).digest("base64") } : {}),
   },
   redis: {
     image: (d) => "redis:" + d.version + "-alpine", port: 6379, data: "/data", env: (d) => [{ name: "REDIS_PASSWORD", ...fromSecret(d) }],

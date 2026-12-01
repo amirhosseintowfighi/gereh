@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EMAIL_RE } from "@/lib/format";
+import { SITE_URL } from "@/lib/seo";
 import { method, needUser } from "../ctx";
 import { sessions, teamInvites, teamMembers, users } from "../db/schema";
 import { sendEmail } from "../messaging";
@@ -26,7 +27,9 @@ export const teamRpc = {
     const token = randomBytes(24).toString("base64url");
     await ctx.db.delete(teamInvites).where(and(eq(teamInvites.ownerId, a.uid), eq(teamInvites.email, email)));
     await ctx.db.insert(teamInvites).values({ id: rid("inv"), ownerId: a.uid, email, role: r, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 7 * 86400_000) });
-    const link = (origin || "https://gereh.net") + "/team/accept?token=" + token;
+    // the link points at this site, never at an origin the browser sent: the email goes out under Gereh's name
+    void origin;
+    const link = SITE_URL + "/team/accept?token=" + token;
     await sendEmail(email, "دعوت به حساب " + a.user.name + " در گره", a.user.name + " شما را با نقش «" + ROLE_LABEL[r] + "» به حساب خود در گره دعوت کرده است.\n\nبرای پذیرش (تا ۷ روز): " + link + "\n\nاگر حساب ندارید، ابتدا با همین ایمیل ثبت‌نام کنید.");
   }),
 
@@ -41,6 +44,8 @@ export const teamRpc = {
     if (!inv) fail("دعوت‌نامه نامعتبر یا منقضی است.");
     if (inv!.email !== a.user.email.toLowerCase()) fail("این دعوت برای ایمیل دیگری ارسال شده است؛ با همان ایمیل وارد شوید.", 403);
     if (inv!.ownerId === a.user.id) fail("نمی‌توانید عضو حساب خودتان شوید.");
+    // a staff session with acting_as is read as impersonation (no team role applied), so staff never join a team
+    if (a.user.role === "admin") fail("مدیران از «ورود به‌جای کاربر» استفاده کنند.");
     await ctx.db.insert(teamMembers).values({ id: rid("tm"), ownerId: inv!.ownerId, memberId: a.user.id, role: inv!.role }).onConflictDoUpdate({ target: [teamMembers.ownerId, teamMembers.memberId], set: { role: inv!.role } });
     await ctx.db.delete(teamInvites).where(eq(teamInvites.id, inv!.id));
     await notify(ctx.db, inv!.ownerId, "users-round", a.user.name + " به تیم شما پیوست");

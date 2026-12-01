@@ -79,19 +79,22 @@ export class SimGateway implements Gateway {
   }
 }
 
+/** the simulator settles any payment it is asked to (callback ?ok=1): demo installs and development only. A production
+    server (outside demo mode) never offers it, even with PAY_SIMULATOR=1 left in its environment */
+const simAllowed = () => demoMode() || (process.env.PAY_SIMULATOR === "1" && process.env.NODE_ENV !== "production");
+
 /** enabled gateways in priority order, filtered by admin settings */
 export function gatewaysFor(settings: { gateways: Record<string, boolean> }): Gateway[] {
   const out: Gateway[] = [];
   if (settings.gateways.zarinpal && process.env.ZARINPAL_MERCHANT) out.push(new Zarinpal());
   if (settings.gateways.idpay && process.env.IDPAY_API_KEY) out.push(new IdPay());
   const anyReal = !!(process.env.ZARINPAL_MERCHANT || process.env.IDPAY_API_KEY);
-  const simAllowed = demoMode() || process.env.PAY_SIMULATOR === "1";
-  if (!anyReal && simAllowed && (settings.gateways.zarinpal || settings.gateways.idpay)) out.push(new SimGateway());
+  if (!anyReal && simAllowed() && (settings.gateways.zarinpal || settings.gateways.idpay)) out.push(new SimGateway());
   return out;
 }
 export function gatewayById(id: string): Gateway | null {
   if (id === "zarinpal" && process.env.ZARINPAL_MERCHANT) return new Zarinpal();
   if (id === "idpay" && process.env.IDPAY_API_KEY) return new IdPay();
-  if (id === "sim" && (demoMode() || process.env.PAY_SIMULATOR === "1")) return new SimGateway();
+  if (id === "sim" && simAllowed()) return new SimGateway();
   return null;
 }

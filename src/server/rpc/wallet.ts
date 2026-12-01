@@ -15,7 +15,7 @@ import {
   accountMeta, budgets, fwGroupServers, invoiceProfiles, invoices, pushSubscriptions, recoveryCodes, servers, subWallets, teamMemberRoles, teamMembers, teamRoles, users, vpsDisks, vpsIps, walletLinks, walletTransfers,
 } from "../db/schema";
 import { addTask, fail, logActivity, logAudit, notify, rid } from "../util";
-import { validNationalCode } from "./billing";
+import { cancelOpenRenewals, validNationalCode } from "./billing";
 
 const id = z.string().max(40);
 const money = z.number().int().min(0).max(10_000_000_000);
@@ -286,6 +286,9 @@ export const walletRpc = {
       await tx.update(vpsDisks).set({ userId: memberId }).where(inArray(vpsDisks.serverId, sids));
       await tx.delete(walletLinks).where(inArray(walletLinks.serverId, sids));
       await tx.delete(fwGroupServers).where(inArray(fwGroupServers.serverId, sids));
+      // the old owner's open renewal invoices would block the new owner's (one open renewal per service) and leave the
+      // server to be suspended for a debt its new owner never saw: they are cancelled, and the next renewal run bills the new owner
+      for (const sid of sids) await cancelOpenRenewals(tx, "server", sid);
     });
     for (const s of list) await addTask(ctx.db, s.id, "انتقال مالکیت به " + m!.name);
     await logActivity(ctx.db, a.uid, "users-round", "انتقال " + list.length.toLocaleString("fa-IR") + " سرور به " + m!.name, ctx.ip);

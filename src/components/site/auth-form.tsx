@@ -75,7 +75,7 @@ export function AuthForm() {
           {tfa !== null && (
             <div className="fade-in space-y-2">
               <div className="text-sm text-white/70 text-center">کد شش‌رقمی اپلیکیشن Authenticator را وارد کنید.</div>
-              <OtpInput value={tfa} onChange={setTfa} />
+              <OtpInput value={tfa} onChange={setTfa} label="کد ورود دومرحله‌ای" />
             </div>
           )}
           <AsyncButton onClick={wrap(async () => {
@@ -90,13 +90,23 @@ export function AuthForm() {
           <AsyncButton onClick={wrap(async () => { await api.auth.sendOtp(phone); setOtpStep(1); setTimer(90); setCode(""); })} className={BTN_P + " w-full h-12"}><Icon name="smartphone" size={17} /> دریافت کد</AsyncButton>
         </> : <>
           <p className="text-sm text-white/60 text-center">کد ارسال‌شده به <span className="ltr tabular text-white">{phone}</span> را وارد کنید.</p>
-          <OtpInput value={code} onChange={setCode} />
+          <OtpInput value={code} onChange={setCode} label="کد پیامکی" />
           <div className="text-center text-xs text-white/55" aria-live="polite">{timer > 0 ? "ارسال دوباره تا " + fa(timer) + " ثانیه دیگر" : (
             <AsyncButton className="text-white/80 hover:text-white" onClick={wrap(async () => { await api.auth.sendOtp(phone); setTimer(90); notify("کد دوباره ارسال شد", "smartphone"); })}>ارسال دوباره کد</AsyncButton>
           )}</div>
           {errorLine}
-          <AsyncButton onClick={wrap(async () => done(await api.auth.verifyOtp(phone, code)))} className={BTN_P + " w-full h-12"}>تأیید و ورود</AsyncButton>
-          <button type="button" onClick={() => setOtpStep(0)} className="w-full text-xs text-white/50 hover:text-white">تغییر شماره</button>
+          {tfa !== null && (
+            <div className="fade-in space-y-2">
+              <div className="text-sm text-white/70 text-center">کد شش‌رقمی اپلیکیشن Authenticator را هم وارد کنید.</div>
+              <OtpInput value={tfa} onChange={setTfa} label="کد ورود دومرحله‌ای" />
+            </div>
+          )}
+          <AsyncButton onClick={wrap(async () => {
+            if (tfa !== null && tfa.length !== 6) throw new Error("کد ۶ رقمی اپلیکیشن را کامل وارد کنید.");
+            try { done(await api.auth.verifyOtp(phone, code, tfa ?? undefined)); }
+            catch (e) { if (e instanceof Error && e.message === "TWOFA_REQUIRED") { setTfa(""); return; } throw e; }
+          })} className={BTN_P + " w-full h-12"}>تأیید و ورود</AsyncButton>
+          <button type="button" onClick={() => { setOtpStep(0); setTfa(null); }} className="w-full text-xs text-white/50 hover:text-white">تغییر شماره</button>
         </>)}
         {mode === "register" && <>
           <Field label="نام و نام خانوادگی"><input name="name" autoComplete="name" value={f.name} onChange={set("name")} className={INPUT + " h-12"} /></Field>

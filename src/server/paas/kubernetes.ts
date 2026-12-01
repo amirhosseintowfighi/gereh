@@ -30,6 +30,7 @@ import { diskClaim, diskVolume } from "@/lib/paas-tools";
 import type { ComposeService } from "./compose";
 import type { AppEvent, AppSpec, BuildState, DbSpec, PaasDriver, RolloutProblem } from "./driver";
 import { enginePort, engineK8s, pgArgs } from "./engines";
+import { appSecret } from "../secrets";
 
 type Obj = Record<string, unknown>;
 type K8sError = Error & { status?: number };
@@ -181,7 +182,7 @@ export function runnersFor(app: AppSpec, image: string): Runners | null {
 export function runnersEnv(app: AppSpec, r: Runners): Record<string, string> {
   const out: Record<string, string> = {
     N8N_RUNNERS_MODE: "external",
-    N8N_RUNNERS_AUTH_TOKEN: createHmac("sha256", process.env.APP_SECRET || "dev").update("n8n-runners:" + app.id).digest("base64url"),
+    N8N_RUNNERS_AUTH_TOKEN: createHmac("sha256", appSecret()).update("n8n-runners:" + app.id).digest("base64url"),
     N8N_RUNNERS_BROKER_LISTEN_ADDRESS: "127.0.0.1",
     // 1.x: runners are opt-in and the native Python runner is a flag; both are defaults in 2.x
     ...(r.major === 1 ? { N8N_RUNNERS_ENABLED: "true", N8N_NATIVE_PYTHON_RUNNER: "true" } : {}),

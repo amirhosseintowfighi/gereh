@@ -17,6 +17,7 @@ import { DBQ_LIMITS, type Cell } from "@/lib/dbquery";
 import type { DbSpec } from "../paas/driver";
 import type { ExecResult } from "../paas/exec";
 import type { MongoPlan } from "./validate";
+import { appSecret } from "../secrets";
 
 export type RawColumn = { name: string; type?: string };
 export type Raw = { columns: RawColumn[]; rows: Cell[][]; note?: string };
@@ -38,7 +39,7 @@ export interface DbqRunner {
 export const RO_USER = "gereh_ro";
 const T = DBQ_LIMITS.timeoutMs;
 /** the read-only login's password: derived per database, never stored */
-export const roPassword = (dbId: string) => createHmac("sha256", process.env.APP_SECRET || "gereh-dev-only-secret").update("dbq-ro:" + dbId).digest("base64url").slice(0, 32);
+export const roPassword = (dbId: string) => createHmac("sha256", appSecret("gereh-dev-only-secret")).update("dbq-ro:" + dbId).digest("base64url").slice(0, 32);
 
 /* ---------- commands (exported for tests) ---------- */
 const sh = (script: string, ...args: string[]) => ["/bin/sh", "-c", script, "sh", ...args];

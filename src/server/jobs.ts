@@ -98,9 +98,9 @@ export async function complete(db: DB, id: number, type?: string, payload: Recor
     .where(eq(jobs.id, id));
 }
 
-/** exponential backoff: 30 s, 2 min, 8 min … up to 6 attempts, then failed */
-export async function retry(db: DB, id: number, attempts: number, error: string) {
-  const dead = attempts >= 6;
+/** exponential backoff: 30 s, 2 min, 8 min … up to 6 attempts, then failed; `final` fails it at once */
+export async function retry(db: DB, id: number, attempts: number, error: string, final = false) {
+  const dead = final || attempts >= 6;
   await db.update(jobs).set({ status: dead ? "failed" : "pending", lockedAt: null, lastError: error.slice(0, 2000), runAt: new Date(Date.now() + 30_000 * 4 ** (attempts - 1)) }).where(eq(jobs.id, id));
   return dead;
 }

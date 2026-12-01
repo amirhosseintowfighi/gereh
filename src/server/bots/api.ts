@@ -12,7 +12,7 @@ import type { DB } from "../db/client";
 import { kv } from "../db/schema";
 import { outbox } from "../messaging";
 import { platformEgress } from "../paas/egress";
-import { open, seal } from "../secrets";
+import { appSecret, open, seal } from "../secrets";
 
 type Json = Record<string, unknown>;
 export type BotKind = "telegram" | "bale";
@@ -42,9 +42,9 @@ async function stored(db: DB): Promise<Partial<Record<BotKind, Stored>>> {
 export const publicHttps = (url = SITE_URL) => { try { const u = new URL(url); return u.protocol === "https:" && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$|\.internal$/i.test(u.hostname); } catch { return false; } };
 
 /** path secret of the webhook URL (/api/bot/<kind>/<secret>) */
-export const botSecret = (kind: BotKind) => createHmac("sha256", process.env.APP_SECRET || "dev").update("bot:" + kind).digest("hex").slice(0, 32);
+export const botSecret = (kind: BotKind) => createHmac("sha256", appSecret()).update("bot:" + kind).digest("hex").slice(0, 32);
 /** the secret_token given to setWebhook; the messenger sends it back in X-Telegram-Bot-Api-Secret-Token */
-export const hookSecret = (kind: BotKind) => createHmac("sha256", process.env.APP_SECRET || "dev").update("bot-hook:" + kind).digest("hex").slice(0, 48);
+export const hookSecret = (kind: BotKind) => createHmac("sha256", appSecret()).update("bot-hook:" + kind).digest("hex").slice(0, 48);
 export const webhookUrl = (kind: BotKind) => SITE_URL + "/api/bot/" + kind + "/" + botSecret(kind);
 
 export async function botConf(db: DB, kind: BotKind): Promise<BotConf> {

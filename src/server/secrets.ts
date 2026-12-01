@@ -12,6 +12,16 @@ function key() {
   return createHash("sha256").update(s).digest();
 }
 
+/** APP_SECRET for HMAC-derived values (webhook paths, signed URLs, derived passwords). Outside production a missing
+    secret falls back to a fixed development value; in production it is required, because anything derived from a
+    public fallback could be forged by anyone who has read this repository. */
+export function appSecret(devFallback = "dev") {
+  const s = process.env.APP_SECRET;
+  if (s) return s;
+  if (process.env.NODE_ENV === "production") throw new Error("APP_SECRET is required in production");
+  return devFallback;
+}
+
 /** "v1.<iv>.<tag>.<ciphertext>" base64url */
 export function seal(plain: string) {
   const iv = randomBytes(12);

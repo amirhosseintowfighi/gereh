@@ -11,7 +11,7 @@ import { PLAN_LOG_DAYS } from "@/lib/paas-tools";
 import type { DB, Tx } from "../db/client";
 import { paasApps, paasCrons, paasDbConfig, paasDbs, paasDeployments, paasDomains, paasEnv, paasLinks, paasPlans, paasProcesses } from "../db/schema";
 import { enqueue } from "../jobs";
-import { open, seal } from "../secrets";
+import { appSecret, open, seal } from "../secrets";
 import { getSettings } from "../state";
 import { rid } from "../util";
 import type { AppSpec, DbSpec } from "./driver";
@@ -197,12 +197,12 @@ export async function backupPathFor(uid: string, uploadId: string) {
 /** signed, expiring URL the builder uses to download an uploaded source */
 export function signSource(depId: string, ttlSec = 3600) {
   const exp = Math.floor(Date.now() / 1000) + ttlSec;
-  const sig = createHmac("sha256", process.env.APP_SECRET || "dev").update(depId + "." + exp).digest("base64url");
+  const sig = createHmac("sha256", appSecret()).update(depId + "." + exp).digest("base64url");
   return { exp, sig };
 }
 export function checkSource(depId: string, exp: number, sig: string) {
   if (!exp || exp < Date.now() / 1000) return false;
-  const want = Buffer.from(createHmac("sha256", process.env.APP_SECRET || "dev").update(depId + "." + exp).digest("base64url"));
+  const want = Buffer.from(createHmac("sha256", appSecret()).update(depId + "." + exp).digest("base64url"));
   const got = Buffer.from(sig);
   return want.length === got.length && timingSafeEqual(want, got);
 }

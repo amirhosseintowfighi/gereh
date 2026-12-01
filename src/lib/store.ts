@@ -144,7 +144,7 @@ export const api = {
   auth: {
     login: (id: string, password: string, code?: string) => rpc<Session>("auth.login", id, password, ...(code ? [code] : [])),
     sendOtp: (phone: string) => rpc<boolean>("auth.sendOtp", phone),
-    verifyOtp: (phone: string, code: string) => rpc<Session>("auth.verifyOtp", phone, code),
+    verifyOtp: (phone: string, code: string, tfa?: string) => rpc<Session>("auth.verifyOtp", phone, code, tfa),
     register: (d: { name: string; email: string; phone: string; password: string; ref?: string }) => rpc<Session>("auth.register", d),
     forgot: (email: string) => rpc<boolean>("auth.forgot", email),
     logout: () => rpc("auth.logout"),
@@ -236,6 +236,7 @@ export const api = {
       await go(r.redirect);
     },
     markPaid: (id: string) => rpc("billing.markPaid", id),
+    remind: (id: string) => rpc("billing.remind", id),
     refund: (id: string) => rpc("billing.refund", id),
     createInvoice: (inv: { userId: string; due?: string; items: { desc: string; amount: number }[] }) => rpc("billing.createInvoice", inv),
     setOfficial: (id: string, info: { name: string; nationalId: string; economicCode: string; address: string; postalCode: string }) => rpc("billing.setOfficial", id, info),
