@@ -15,12 +15,14 @@ export function EgressCard({ app }: { app: PaasApp }) {
   const [mode, setMode] = useState<EgressMode>("off");
   const [url, setUrl] = useState("");
   const [noProxy, setNoProxy] = useState("");
+  const [loadError, setLoadError] = useState("");
   useEffect(() => {
     let live = true;
-    api.paas.egress(app.id).then((v) => { if (!live) return; setView(v); setMode(v.mode); setNoProxy(v.noProxy.join("\n")); }, () => {});
+    api.paas.egress(app.id).then((v) => { if (!live) return; setView(v); setMode(v.mode); setNoProxy(v.noProxy.join("\n")); }, (e: unknown) => { if (live) setLoadError(e instanceof Error ? e.message : "تنظیمات پروکسی بارگذاری نشد."); });
     return () => { live = false; };
   }, [app.id]);
-  if (!view) return null;
+  // a failed load says so instead of leaving the section out (it read as «the proxy is disabled»)
+  if (!view) return loadError ? <Card title="پروکسی خروجی" icon="network" className="lg:col-span-2"><p role="alert" className="text-sm text-rose-300">{loadError}</p></Card> : null;
   const list = parseNoProxy(noProxy);
   const error = (url && proxyError(url)) || noProxyError(list) || (mode === "custom" && !url && !view.url ? "نشانی پروکسی را وارد کنید." : null);
   const options = [{ id: "off", label: "خاموش" }, { id: "custom", label: "پروکسی خودم" }, ...(view.platform || view.mode === "platform" ? [{ id: "platform", label: "پروکسی گره" }] : [])];

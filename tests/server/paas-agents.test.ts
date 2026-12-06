@@ -170,6 +170,26 @@ describe("outbound proxy", () => {
     expect((await appSpec(await db(), await row(plain.appId))).env.TELEGRAM_PROXY).toBe("http://198.51.100.1:8080");
   });
 
+  it("a template can start with the customer's own proxy (no platform proxy needed); the URL is checked first and never logged", async () => {
+    await asUser();
+    const base = { inputs: { HERMES_DEFAULT_MODEL: "some-model" } };
+    // checked before anything is created
+    expect(await fails("paas.createFromTemplate", "hermes", "own-a", "", "", { ...base, proxyUrl: "ftp://x" })).toContain("پروکسی");
+    expect(await fails("paas.createFromTemplate", "hermes", "own-a", "", "", { ...base, proxyUrl: "http://1.2.3.4:3128", proxy: true })).toContain("یکی را انتخاب کنید");
+    expect(await (await db()).select().from(paasApps).where(eq(paasApps.name, "own-a"))).toHaveLength(0);
+
+    const r = await call<Created>("paas.createFromTemplate", "hermes", "own-a", "", "", { ...base, proxyUrl: "socks5h://tg:p4ss@198.51.100.9:1080" });
+    const [eg] = await (await db()).select().from(paasEgress).where(eq(paasEgress.appId, r.appId));
+    expect(eg).toMatchObject({ mode: "custom", extraKeys: ["TELEGRAM_PROXY"] });
+    expect(eg.proxyEnc).not.toContain("p4ss");
+    await settle();
+    const env = (await appSpec(await db(), await row(r.appId))).env;
+    expect(env.ALL_PROXY).toBe("socks5h://tg:p4ss@198.51.100.9:1080");
+    expect(env.TELEGRAM_PROXY).toBe("socks5h://tg:p4ss@198.51.100.9:1080");
+    expect(await call("paas.egress", r.appId)).toMatchObject({ mode: "custom", url: "socks5h://***@198.51.100.9:1080" });
+    expect(JSON.stringify(await (await db()).select().from(activity))).not.toContain("p4ss");
+  });
+
   it("proxyEnv builds the full variable set", () => {
     const e = proxyEnv("http://p:1", ["a", "b"], ["X_PROXY"]);
     expect(e).toMatchObject({ HTTP_PROXY: "http://p:1", https_proxy: "http://p:1", NO_PROXY: "a,b", no_proxy: "a,b", X_PROXY: "http://p:1", NODE_USE_ENV_PROXY: "1" });

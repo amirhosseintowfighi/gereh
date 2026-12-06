@@ -6,11 +6,12 @@ import { BTN_G, BTN_LG, BTN_MD, BTN_P, INPUT } from "@/lib/cls";
 import { fa } from "@/lib/format";
 import { appMonthly, engineOf, PAAS_NAME_RE } from "@/lib/paas";
 import { inputError, LLM_BASE_RE, PAAS_TEMPLATES, TEMPLATE_CATEGORIES, templateImage, templateTag, VPS_ONLY_APPS, type PaasTemplate, type VpsOnlyApp } from "@/lib/paas-templates";
+import { proxyError } from "@/lib/paas-egress";
 import { api, useDB } from "@/lib/store";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
 import { Badge, Card, Field } from "../ui";
-import { AsyncButton, CopyText, Modal, PageTitle, Select, Switch } from "../ui-client";
+import { AsyncButton, CopyText, Modal, PageTitle, Select, Tabs } from "../ui-client";
 import { Cost, PlanPicker, ramLabel } from "./paas-shared";
 
 const match = (q: string, ...s: string[]) => !q || s.some((x) => x.toLowerCase().includes(q.toLowerCase()));
@@ -80,9 +81,12 @@ function Create({ t, onClose }: { t: PaasTemplate; onClose: () => void }) {
   const [version, setVersion] = useState(templateTag(t));
   const [inputs, setInputs] = useState<Record<string, string>>(() => Object.fromEntries((t.inputs ?? []).map((i) => [i.key, i.options?.[0]?.value ?? ""])));
   const [llm, setLlm] = useState<{ mode: "gereh" | "custom"; baseUrl: string; apiKey: string }>({ mode: "gereh", baseUrl: "", apiKey: "" });
-  const [proxy, setProxy] = useState(false);
+  // outbound proxy: off, Gereh's shared one (when staff set it up) or the customer's own
+  const [proxyMode, setProxyMode] = useState<"off" | "platform" | "custom">("off");
+  const [proxyUrl, setProxyUrl] = useState("");
   const [proxyOk, setProxyOk] = useState(false);
-  useEffect(() => { if (t.needsProxy) void api.paas.platformProxy().then((r) => { setProxyOk(r.available); setProxy(r.available); }).catch(() => setProxyOk(false)); }, [t.needsProxy]);
+  useEffect(() => { if (t.needsProxy) void api.paas.platformProxy().then((r) => { setProxyOk(r.available); if (r.available) setProxyMode((m) => (m === "off" ? "platform" : m)); }).catch(() => setProxyOk(false)); }, [t.needsProxy]);
+  const proxyErr = proxyMode === "custom" ? (proxyUrl ? proxyError(proxyUrl) : "نشانی پروکسی را وارد کنید.") : null;
   const [done, setDone] = useState<{ appId: string; credentials: { label: string; value: string }[] } | null>(null);
   const plan = plans.find((p) => p.id === planId);
   const dbPlan = t.db ? db.paasPlans.find((p) => p.id === t.db!.planId) : undefined;
@@ -133,11 +137,17 @@ function Create({ t, onClose }: { t: PaasTemplate; onClose: () => void }) {
           </Field>
         ))}
         {t.needsProxy && (
-          <div className="flex items-start justify-between gap-3 text-sm rounded-xl bg-white/[0.03] p-3">
-            <span>استفاده از پروکسی گره برای تلگرام و سرویس‌های خارجی
-              <span className="block text-[11px] text-white/50 leading-6">{proxyOk ? "ترافیک خروجی اپ (جز شبکه داخلی و سرویس‌های گره) از پروکسی گره می‌گذرد. بعداً در تب «تنظیمات › پروکسی خروجی» قابل تغییر است." : "پروکسی گره فعلاً در دسترس نیست؛ پس از ساخت می‌توانید پروکسی خودتان را در تب «تنظیمات» بگذارید."}</span></span>
-            <Switch on={proxy && proxyOk} disabled={!proxyOk} onChange={setProxy} label="پروکسی گره" />
-          </div>
+          <Card pad="p-3" title="پروکسی خروجی (برای تلگرام و سرویس‌های خارجی)">
+            <div className="space-y-3">
+              <Tabs size="sm" value={proxyMode} onChange={(v) => setProxyMode(v as typeof proxyMode)} label="پروکسی خروجی" options={[{ id: "off", label: "بدون پروکسی" }, ...(proxyOk ? [{ id: "platform", label: "پروکسی گره" }] : []), { id: "custom", label: "پروکسی خودم" }]} />
+              {proxyMode === "custom" && (
+                <Field label="نشانی پروکسی" hint="HTTP یا SOCKS5، مثل http://user:pass@1.2.3.4:3128 یا socks5h://1.2.3.4:1080؛ رمز آن مثل متغیرهای محرمانه ذخیره می‌شود." error={proxyUrl ? proxyErr ?? undefined : undefined}>
+                  <input dir="ltr" type="password" autoComplete="off" value={proxyUrl} onChange={(e) => setProxyUrl(e.target.value.trim())} placeholder="socks5h://1.2.3.4:1080" className={INPUT + " font-mono text-start"} />
+                </Field>
+              )}
+              <p className="text-[11px] text-white/50 leading-6">{proxyMode === "off" ? (proxyOk ? "اپ بدون پروکسی ساخته می‌شود؛ تلگرام و بعضی سرویس‌های خارجی از داخل ایران در دسترس نیستند." : "پروکسی گره فعلاً راه‌اندازی نشده؛ برای تلگرام و سرویس‌های خارجی «پروکسی خودم» را بزنید.") : "ترافیک خروجی اپ (جز شبکه داخلی و سرویس‌های گره) از این پروکسی می‌گذرد. بعداً در تب «تنظیمات › پروکسی خروجی» قابل تغییر است."}</p>
+            </div>
+          </Card>
         )}
         <Card pad="p-3" title="اندازه"><PlanPicker plans={plans} value={planId} onChange={setPlanId} label="پلن" /></Card>
         <ul className="text-xs text-white/60 space-y-1.5">
@@ -148,8 +158,8 @@ function Create({ t, onClose }: { t: PaasTemplate; onClose: () => void }) {
         </ul>
         <Cost monthly={monthly} />
         <div className="flex gap-2">
-          <AsyncButton disabled={!PAAS_NAME_RE.test(name) || !planId || errors.length > 0 || !!llmError} className={BTN_P + BTN_LG + " flex-1"} onClick={async () => {
-            const extra = t.inputs || t.llm || t.needsProxy ? { inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.trim()])), ...(t.llm ? { llm: llm.mode === "gereh" ? { mode: "gereh" as const } : { mode: "custom" as const, baseUrl: llm.baseUrl.trim(), apiKey: llm.apiKey } } : {}), proxy: proxy && proxyOk } : undefined;
+          <AsyncButton disabled={!PAAS_NAME_RE.test(name) || !planId || errors.length > 0 || !!llmError || !!proxyErr} className={BTN_P + BTN_LG + " flex-1"} onClick={async () => {
+            const extra = t.inputs || t.llm || t.needsProxy ? { inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.trim()])), ...(t.llm ? { llm: llm.mode === "gereh" ? { mode: "gereh" as const } : { mode: "custom" as const, baseUrl: llm.baseUrl.trim(), apiKey: llm.apiKey } } : {}), proxy: proxyMode === "platform" && proxyOk, ...(proxyMode === "custom" ? { proxyUrl } : {}) } : undefined;
             const r = await api.paas.createFromTemplate(t.id, name, planId, version === templateTag(t) ? undefined : version, extra); notify(t.name + " ساخته شد", "rocket"); setDone(r);
           }}><Icon name="rocket" size={16} />راه‌اندازی</AsyncButton>
           <button type="button" onClick={onClose} className={BTN_G + BTN_MD}>انصراف</button>

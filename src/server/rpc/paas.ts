@@ -16,6 +16,7 @@ import { fillTemplate, inputError, LLM_BASE_RE, templateImage, templateOf } from
 import { createKey } from "../ai/service";
 import { aiEndpoint } from "../ai/state";
 import { platformEgress, saveEgress } from "../paas/egress";
+import { proxyError } from "@/lib/paas-egress";
 import { open, seal } from "../secrets";
 import { checkDomain } from "../worker/paas";
 import { fail, logActivity, logAudit, rid } from "../util";
@@ -94,11 +95,13 @@ const appInput = z.object({
 });
 
 /** one-click extras: the template's input variables, the model backend (Gereh AI API with a new key, or
-    another OpenAI-compatible endpoint) and the platform's outbound proxy */
+    another OpenAI-compatible endpoint) and the outbound proxy: the platform's (`proxy`) or the customer's own
+    (`proxyUrl`, HTTP(S) or SOCKS5, sealed like a secret) */
 const templateOptions = z.object({
   inputs: z.record(z.string().max(64), z.string().max(2000)).optional(),
   llm: z.object({ mode: z.enum(["gereh", "custom"]), baseUrl: z.string().trim().max(300).optional(), apiKey: z.string().max(500).optional() }).optional(),
   proxy: z.boolean().optional(),
+  proxyUrl: z.string().trim().max(500).optional(),
 });
 
 export const paasRpc = {
@@ -150,6 +153,9 @@ export const paasRpc = {
       const [{ n }] = await ctx.db.select({ n: sql<number>`count(*)::int` }).from(aiKeys).where(and(eq(aiKeys.userId, a.uid), eq(aiKeys.status, "active")));
       if (n >= 20) fail("حداکثر ۲۰ کلید فعال API هوش مصنوعی؛ کلیدهای بی‌استفاده را باطل کنید یا «سرویس دیگر» را انتخاب کنید.");
     }
+    const ownProxy = o?.proxyUrl || "";
+    if (ownProxy && o?.proxy) fail("یکی را انتخاب کنید: پروکسی گره یا پروکسی خودتان.");
+    if (ownProxy) { const e = proxyError(ownProxy); if (e) fail(e); }
     if (o?.proxy && (!t!.needsProxy || !(await platformEgress(ctx.db)).url)) fail("پروکسی گره برای این اپ در دسترس نیست.");
     const p = await plan(ctx, planId || t!.planId, "app");
     const dbPlan = t!.db ? await plan(ctx, t!.db.planId, "db") : null;
@@ -175,7 +181,7 @@ export const paasRpc = {
     }
     await ctx.db.update(paasApps).set({ diskMount: t!.diskMount, ...(t!.health ? { healthPath: t!.health } : {}) }).where(eq(paasApps.id, appId));
     if (dbId) await ctx.db.insert(paasLinks).values({ appId, dbId, envKey: t!.db!.envKey }).onConflictDoNothing();
-    if (o?.proxy || t!.proxyEnv?.length) await saveEgress(ctx.db, appId, { mode: o?.proxy ? "platform" : "off", extraKeys: t!.proxyEnv ?? [] });
+    if (o?.proxy || ownProxy || t!.proxyEnv?.length) await saveEgress(ctx.db, appId, { mode: ownProxy ? "custom" : o?.proxy ? "platform" : "off", url: ownProxy || null, extraKeys: t!.proxyEnv ?? [] });
     if (aiKey) await logActivity(ctx.db, a.uid, "key-round", "ساخت کلید API هوش مصنوعی برای اپ " + name, ctx.ip);
     const credentials = (t!.show ?? []).map((s) => ({ label: s.label, value: env.find((e) => e.key === s.key)?.value ?? "" }));
     if (t!.auth) {
