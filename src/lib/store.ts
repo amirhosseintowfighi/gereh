@@ -102,7 +102,7 @@ export type PaasRuntimeView = {
   limits: { deploysPerDay: number; maxBuildMinutes: number; deploysToday: number };
 };
 export type PaasEgressView = { mode: EgressMode; url: string; noProxy: string[]; extraKeys: string[]; platform: boolean; defaults: string[] };
-export type TemplateOptions = { inputs?: Record<string, string>; llm?: { mode: "gereh" | "custom"; baseUrl?: string; apiKey?: string }; proxy?: boolean };
+export type TemplateOptions = { inputs?: Record<string, string>; llm?: { mode: "gereh" | "custom"; baseUrl?: string; apiKey?: string }; proxy?: boolean; proxyUrl?: string };
 export type PaasFsEntry = { name: string; dir: boolean; size: number; mtime: number; editable: boolean };
 export type PaasDisksView = {
   running: boolean; diskPrice: number; maxDisks: number; sftp: { host: string; port: number | null };
