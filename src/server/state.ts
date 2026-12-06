@@ -24,6 +24,8 @@ import { ticketAiStates } from "./support-ai/state";
 import { botFlags } from "./bots/api";
 import { EMPTY_INQUIRY, inquiryState } from "./inquiry/state";
 import { gatewaysFor } from "./pay/gateways";
+import { loadPayCreds } from "./pay/creds";
+import { SERVICES, type ServiceId } from "@/lib/services";
 import { undeliveredCount } from "./provisioning";
 import { DEFAULT_SETTINGS, DEFAULT_VIRT } from "./seed";
 import { demoMode } from "./demo";
@@ -36,7 +38,9 @@ export async function getSettings(db: DB): Promise<Settings> {
   // the old default apps domain was written back on every settings save; it never went live
   if (stored.paasDomain === "gereh.app") delete stored.paasDomain;
   const { smsKeyEnc: _secret, payGateway: _derived, demo: _mode, ...v } = { ...DEFAULT_SETTINGS, ...stored } as typeof DEFAULT_SETTINGS & Partial<Settings> & { smsKeyEnc?: string };
-  return { ...v, payGateway: gatewaysFor(v)[0]?.label ?? "", demo: demoMode() };
+  // services switched off for sale; a service missing from the stored map is on
+  const services = Object.fromEntries(SERVICES.map((s) => [s.id, (stored.services ?? {})[s.id] !== false])) as Record<ServiceId, boolean>;
+  return { ...v, services, payGateway: gatewaysFor(v, await loadPayCreds(db))[0]?.label ?? "", demo: demoMode() };
 }
 /** the stored (encrypted) SMS API key, server-side only */
 export async function getSmsKeySealed(db: DB): Promise<string | null> {

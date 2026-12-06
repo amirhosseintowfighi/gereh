@@ -66,6 +66,8 @@ const handlers: Record<JobType, Handler> = {
   "paas.toolsDaily": (db) => paasToolsDaily(db),
   "paas.diskBackup": (db, p) => paasDiskBackup(db, p as never),
   "inquiry.settle": (db) => settleInquiry(db),
+  // undecided gateway payments (iSunnyMoney) asked again; lazy: it reaches the billing RPC module
+  "pay.sweep": async (db) => { const { sweepPayments } = await import("../rpc/billing"); await sweepPayments(db); },
   "ai.settle": async (db) => { await settleAi(db); await lowBalanceAlerts(db); await purgeAiLogs(db); },
   "geo.billing": (db) => geoBilling(db),
   "geo.health": (db) => geoHealth(db),
@@ -102,7 +104,7 @@ const handlers: Record<JobType, Handler> = {
 export const SCHEDULE: [JobType, number][] = [
   ["usage.collect", 5], ["tickets.sla", 5], ["billing.hourly", 60],
   ["billing.renewals", 24 * 60], ["billing.overdue", 24 * 60], ["billing.reminders", 24 * 60], ["virt.reconcile", 24 * 60], ["devops.billing", 24 * 60], ["paas.billing", 60], ["paas.collect", 5], ["paas.daily", 24 * 60], ["paas.verify", 7 * 24 * 60], ["paas.tools", 5], ["paas.toolsDaily", 24 * 60],
-  ["inquiry.settle", 10], ["ai.settle", 10], ["geo.billing", 24 * 60], ["geo.health", 5], ["geo.ns", 60],
+  ["inquiry.settle", 10], ["pay.sweep", 5], ["ai.settle", 10], ["geo.billing", 24 * 60], ["geo.health", 5], ["geo.ns", 60],
   ["dbaas.expire", 5],
   ["storage.billing", 60], ["storage.collect", 60],
   ["mail.billing", 60], ["mail.dns", 60], ["mail.daily", 24 * 60],

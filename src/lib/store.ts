@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import type { Loc, Sku } from "./catalog";
 import { HOSTING, TLDS, VPS } from "./catalog";
+import { SERVICES, type ServiceId } from "./services";
 import { invGross, invTotal } from "./money";
 import type { EgressMode } from "./paas-egress";
 import type { RuntimeConfig } from "./paas-runtime";
@@ -31,7 +32,8 @@ export const EMPTY_DB: ClientDB = {
   users: [], servers: [], hosting: [], domains: [], invoices: [], transactions: [], tickets: [], sshKeys: [], apiTokens: [], sessions: [],
   notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
   settings: { siteName: "گره", supportEmail: "", supportPhone: "", registration: true, maintenance: false, tax: 10, gateways: {}, smsProvider: "", smsKeySet: false, smtpHost: "", smtpPort: 587, affiliateRate: 10, payGateway: "",
-    legalName: "", sellerNationalId: "", sellerEconomicCode: "", sellerAddress: "", sellerPostalCode: "", paasDomain: "gereh.dev" },
+    legalName: "", sellerNationalId: "", sellerEconomicCode: "", sellerAddress: "", sellerPostalCode: "", paasDomain: "gereh.dev",
+    services: Object.fromEntries(SERVICES.map((x) => [x.id, true])) as Record<ServiceId, boolean> },
   plans: { cloud: VPS.cloud, metal: VPS.metal, hosting: HOSTING.linux.concat(HOSTING.wordpress) },
   tlds: TLDS, virt: {}, virtLog: [], planMap: [], undelivered: 0, osTemplates: [], isos: [], affiliate: { code: "", referred: 0, earned: 0 }, incidents: [], chats: [], posts: [], devopsLeads: [], devopsProjects: [], paasApps: [], paasDbs: [], paasPlans: [], paasDriver: "", inquiry: { services: [], account: null, calls: [], stats: { todayCount: 0, todaySpend: 0, monthCount: 0, monthSpend: 0, daily: [] }, grants: [], accounts: [], provider: "" }, ai: { models: [], keys: [], usage: [], projects: [], kbs: [], settings: { retentionDays: 30, logBodies: false, lowBalance: 0 }, stats: { todayCount: 0, todaySpend: 0, monthCount: 0, monthSpend: 0, daily: [], byModel: [] }, endpoint: "https://api.gereh.dev", upstream: "" }, geo: { plans: [], zones: [], nameservers: [], driver: "" }, storage: { plans: [], buckets: [], keys: [], endpoint: "", region: "", driver: "" },
   team: { members: [], invites: [], memberships: [] },
@@ -101,6 +103,8 @@ export type PaasRuntimeView = {
   limits: { deploysPerDay: number; maxBuildMinutes: number; deploysToday: number };
 };
 export type PaasEgressView = { mode: EgressMode; url: string; noProxy: string[]; extraKeys: string[]; platform: boolean; defaults: string[] };
+/** a payment gateway credential as the admin panel sees it: never the value */
+export type PayGatewayView = { id: "zarinpal" | "idpay" | "isunnymoney"; set: boolean; source: "panel" | "env" | ""; tail: string; sandbox: boolean };
 export type TemplateOptions = { inputs?: Record<string, string>; llm?: { mode: "gereh" | "custom"; baseUrl?: string; apiKey?: string }; proxy?: boolean; proxyUrl?: string };
 export type PaasFsEntry = { name: string; dir: boolean; size: number; mtime: number; editable: boolean };
 export type PaasDisksView = {
@@ -673,6 +677,8 @@ export const api = {
     toggleTemplate: (osid: number) => rpc("admin.toggleTemplate", osid),
     saveVirt: (patch: Record<string, string | number | boolean>) => rpc("admin.saveVirt", patch),
     saveSettings: (patch: Partial<ClientDB["settings"]> & { smsKey?: string }) => rpc("admin.saveSettings", patch),
+    payGateways: () => rpc<PayGatewayView[]>("admin.payGateways"),
+    setPayGateway: (id: PayGatewayView["id"], p: { secret?: string; sandbox?: boolean }) => rpc<PayGatewayView[]>("admin.setPayGateway", id, p),
     addStaff: (s: { name: string; email: string; role: string }) => rpc<string>("admin.addStaff", s),
     removeStaff: (id: string, reason?: string) => rpc("admin.removeStaff", id, ...(reason ? [reason] : [])),
     setStaffRole: (id: string, role: string, reason?: string) => rpc<{ changed: boolean }>("admin.setStaffRole", id, role, ...(reason ? [reason] : [])),

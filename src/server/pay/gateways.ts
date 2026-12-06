@@ -1,15 +1,21 @@
 /* Iranian payment gateways: request → redirect → callback → verify.
-   Amounts are stored in Toman and sent to gateways in Rial (×10).
-   - Zarinpal v4: ZARINPAL_MERCHANT (ZARINPAL_SANDBOX=1 for sandbox.zarinpal.com)
-   - IDPay v1.1:  IDPAY_API_KEY      (IDPAY_SANDBOX=1 adds X-SANDBOX)
-   - Simulator:   used when neither is configured; /pay/sim plays the gateway's part. */
+   Amounts are stored in Toman; Zarinpal and IDPay take Rial (×10), iSunnyMoney takes Toman.
+   Credentials come from admin › تنظیمات › «مالی و درگاه», else the environment (./creds.ts):
+   - Zarinpal v4:  merchant id (sandbox: sandbox.zarinpal.com)
+   - IDPay v1.1:   API key (sandbox: X-SANDBOX)
+   - iSunnyMoney:  merchant key (core.isunnymoney.com; the protocol follows GeekVPNBot's gateway)
+   - Simulator:    demo installs only, when no real gateway is configured; /pay/sim plays the gateway's part. */
 import "server-only";
 import { demoMode } from "../demo";
+import type { PayCreds } from "./creds";
 
-export type GatewayId = "zarinpal" | "idpay" | "sim";
-export type StartReq = { paymentId: string; amount: number; callback: string; description: string; mobile?: string; email?: string };
+export type GatewayId = "zarinpal" | "idpay" | "isunnymoney" | "sim";
+/** orderNo: a unique integer order number, for gateways that insist on one (iSunnyMoney) */
+export type StartReq = { paymentId: string; amount: number; callback: string; description: string; mobile?: string; email?: string; orderNo?: number };
 export type Started = { authority: string; redirect: string };
-export type Verified = { ok: true; refId: string } | { ok: false; reason: string };
+/** pending: the gateway has not decided yet; the payment stays open and is asked again (pay.sweep) */
+/** unanswered: no readable answer at all (it may have been paid), as opposed to the gateway saying "not yet" */
+export type Verified = { ok: true; refId: string } | { ok: false; reason: string; pending?: boolean; unanswered?: boolean };
 
 export interface Gateway {
   id: GatewayId;
@@ -27,8 +33,8 @@ async function post<T>(url: string, body: unknown, headers: Record<string, strin
 export class Zarinpal implements Gateway {
   id = "zarinpal" as const;
   label = "درگاه زرین‌پال";
-  private base = process.env.ZARINPAL_SANDBOX === "1" ? "https://sandbox.zarinpal.com" : "https://payment.zarinpal.com";
-  constructor(private merchant = process.env.ZARINPAL_MERCHANT!) {}
+  private base: string;
+  constructor(private merchant: string, sandbox = false) { this.base = sandbox ? "https://sandbox.zarinpal.com" : "https://payment.zarinpal.com"; }
   async start(r: StartReq) {
     const { json } = await post<{ data?: { code?: number; authority?: string }; errors?: { message?: string } | unknown[] }>(this.base + "/pg/v4/payment/request.json", {
       merchant_id: this.merchant, amount: r.amount * 10, currency: "IRR", callback_url: r.callback, description: r.description,
@@ -49,7 +55,8 @@ export class Zarinpal implements Gateway {
 export class IdPay implements Gateway {
   id = "idpay" as const;
   label = "درگاه آیدی‌پی";
-  private headers = { "X-API-KEY": process.env.IDPAY_API_KEY!, ...(process.env.IDPAY_SANDBOX === "1" ? { "X-SANDBOX": "1" } : {}) };
+  private headers: Record<string, string>;
+  constructor(key: string, sandbox = false) { this.headers = { "X-API-KEY": key, ...(sandbox ? { "X-SANDBOX": "1" } : {}) }; }
   async start(r: StartReq) {
     const { status, json } = await post<{ id?: string; link?: string; error_message?: string }>("https://api.idpay.ir/v1.1/payment", {
       order_id: r.paymentId, amount: r.amount * 10, callback: r.callback, desc: r.description, phone: r.mobile, mail: r.email,
@@ -63,6 +70,61 @@ export class IdPay implements Gateway {
     const { json } = await post<{ status?: number; track_id?: string; amount?: string | number; payment?: { track_id?: string } }>("https://api.idpay.ir/v1.1/payment/verify", { id: authority, order_id: cb.get("order_id") }, this.headers);
     if ((json.status === 100 || json.status === 101) && Number(json.amount) === amount * 10) return { ok: true, refId: String(json.payment?.track_id ?? json.track_id ?? authority) };
     return { ok: false, reason: "تأیید پرداخت ناموفق بود." };
+  }
+}
+
+/* iSunnyMoney (Nabik): POST /request → authority + payment link; the customer pays and comes back to our callback
+   (which carries our payment id, so it does not depend on what the gateway appends); POST /verify with the authority
+   says whether it was paid. JSON only, amounts in Toman (IRT). The order id must be an integer, unique and at most
+   2147483647: it comes from an atomic counter that starts at 100001 (startPayment). A payment the gateway still calls
+   "pending" stays open and pay.sweep asks again until it is paid, refused or out of time. */
+export const ISUNNY_BASE = "https://core.isunnymoney.com";
+export const ISUNNY_MAX_ORDER_ID = 2_147_483_647;
+const ISUNNY_PAID = new Set(["paid", "100", "success", "verified"]);
+const ISUNNY_DEAD = new Set(["failed", "fail", "canceled", "cancelled", "expired", "rejected", "unpaid", "error"]);
+
+export class IsunnyMoney implements Gateway {
+  id = "isunnymoney" as const;
+  label = "درگاه آی‌سانی‌مانی";
+  constructor(private merchant: string, private base = ISUNNY_BASE) {}
+  private async call(path: string, body: Record<string, unknown>) {
+    // their firewall refuses some default client User-Agents with an HTML page before the request reaches the gateway
+    const res = await fetch(this.base + path, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", "user-agent": "Gereh/1.0" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    let json: { success?: boolean; message?: string; data?: unknown };
+    try { json = JSON.parse(text); } catch { throw new Error("iSunnyMoney HTTP " + res.status + ": " + text.slice(0, 200)); }
+    if (!json || typeof json !== "object") throw new Error("iSunnyMoney answered no object");
+    if (res.status >= 500) throw new Error("iSunnyMoney HTTP " + res.status + ": " + (json.message ?? ""));
+    return json;
+  }
+  async start(r: StartReq) {
+    const orderId = r.orderNo ?? 0;
+    if (!Number.isInteger(orderId) || orderId <= 0 || orderId > ISUNNY_MAX_ORDER_ID) throw new Error("iSunnyMoney order id out of range: " + orderId);
+    const json = await this.call("/request", { amount: r.amount, currency: "IRT", merchant: this.merchant, order_id: orderId, callback: r.callback, description: r.description });
+    const data = (json.data && typeof json.data === "object" ? json.data : {}) as { authority?: string | number; payment_link?: string };
+    if (json.success !== true || !data.authority || !data.payment_link) throw new Error("iSunnyMoney request refused: " + (json.message || JSON.stringify(json).slice(0, 200)));
+    return { authority: String(data.authority), redirect: String(data.payment_link) };
+  }
+  async verify(authority: string, amount: number): Promise<Verified> {
+    let json;
+    try { json = await this.call("/verify", { authority: Number(authority), merchant: this.merchant }); }
+    catch (e) { console.error("[pay] isunnymoney verify", e); return { ok: false, pending: true, unanswered: true, reason: "پاسخ درگاه هنوز نرسیده است؛ پرداخت چند دقیقه دیگر دوباره بررسی می‌شود." }; }
+    const data = (json.data && typeof json.data === "object" ? json.data : {}) as { status?: string; gateway_status?: string | number; amount?: string | number; trans_id?: string | number };
+    const status = String(data.status ?? "").trim().toLowerCase();
+    if (ISUNNY_PAID.has(status) || String(data.gateway_status ?? "") === "100") {
+      // what arrived must match what we asked for; a different amount is never settled automatically
+      const got = Number(data.amount);
+      if (data.amount !== undefined && got !== amount) {
+        console.error("[pay] isunnymoney amount mismatch", authority, got, amount);
+        return { ok: false, reason: "مبلغ پرداخت‌شده با مبلغ صورتحساب یکی نیست؛ پشتیبانی آن را بررسی می‌کند." };
+      }
+      return { ok: true, refId: String(data.trans_id ?? authority) };
+    }
+    if (ISUNNY_DEAD.has(status)) return { ok: false, reason: "پرداخت انجام نشد؛ اگر مبلغی کسر شده، خودکار بازمی‌گردد." };
+    if (status === "pending") return { ok: false, pending: true, reason: "پرداخت هنوز در درگاه تأیید نشده است؛ چند دقیقه دیگر خودکار بررسی می‌شود." };
+    // neither paid, nor refused, nor pending: an answer we cannot read
+    console.error("[pay] isunnymoney unreadable verify", authority, JSON.stringify(json).slice(0, 300));
+    return { ok: false, pending: true, unanswered: true, reason: "پاسخ درگاه روشن نیست؛ پرداخت چند دقیقه دیگر دوباره بررسی می‌شود." };
   }
 }
 
@@ -83,18 +145,23 @@ export class SimGateway implements Gateway {
     server (outside demo mode) never offers it, even with PAY_SIMULATOR=1 left in its environment */
 const simAllowed = () => demoMode() || (process.env.PAY_SIMULATOR === "1" && process.env.NODE_ENV !== "production");
 
-/** enabled gateways in priority order, filtered by admin settings */
-export function gatewaysFor(settings: { gateways: Record<string, boolean> }): Gateway[] {
-  const out: Gateway[] = [];
-  if (settings.gateways.zarinpal && process.env.ZARINPAL_MERCHANT) out.push(new Zarinpal());
-  if (settings.gateways.idpay && process.env.IDPAY_API_KEY) out.push(new IdPay());
-  const anyReal = !!(process.env.ZARINPAL_MERCHANT || process.env.IDPAY_API_KEY);
-  if (!anyReal && simAllowed() && (settings.gateways.zarinpal || settings.gateways.idpay)) out.push(new SimGateway());
-  return out;
-}
-export function gatewayById(id: string): Gateway | null {
-  if (id === "zarinpal" && process.env.ZARINPAL_MERCHANT) return new Zarinpal();
-  if (id === "idpay" && process.env.IDPAY_API_KEY) return new IdPay();
+function build(id: string, c: PayCreds): Gateway | null {
+  if (id === "zarinpal" && c.zarinpal.secret) return new Zarinpal(c.zarinpal.secret, c.zarinpal.sandbox);
+  if (id === "idpay" && c.idpay.secret) return new IdPay(c.idpay.secret, c.idpay.sandbox);
+  if (id === "isunnymoney" && c.isunnymoney.secret) return new IsunnyMoney(c.isunnymoney.secret, process.env.ISUNNYMONEY_BASE_URL || ISUNNY_BASE);
   if (id === "sim" && simAllowed()) return new SimGateway();
   return null;
+}
+
+/** enabled gateways in priority order: switched on in admin settings and with a credential */
+export function gatewaysFor(settings: { gateways: Record<string, boolean> }, creds: PayCreds): Gateway[] {
+  const ids = (["zarinpal", "idpay", "isunnymoney"] as const).filter((id) => settings.gateways[id]);
+  const out = ids.map((id) => build(id, creds)).filter((g): g is Gateway => !!g);
+  const anyReal = !!(creds.zarinpal.secret || creds.idpay.secret || creds.isunnymoney.secret);
+  if (!anyReal && simAllowed() && ids.length) out.push(new SimGateway());
+  return out;
+}
+/** a gateway by id for a callback or a re-check: even when switched off since the payment started, so it can finish */
+export function gatewayById(id: string, creds: PayCreds): Gateway | null {
+  return build(id, creds);
 }

@@ -166,16 +166,17 @@ describe("team invitations", () => {
 describe("production configuration guards", () => {
   it("the payment simulator is never offered by a production server outside demo mode", async () => {
     const { gatewayById, gatewaysFor } = await import("@/server/pay/gateways");
+    const none = { zarinpal: { secret: "", sandbox: false, source: "" as const }, idpay: { secret: "", sandbox: false, source: "" as const }, isunnymoney: { secret: "", sandbox: false, source: "" as const } };
     vi.stubEnv("DEMO", "0");
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("PAY_SIMULATOR", "1");
     vi.stubEnv("ZARINPAL_MERCHANT", "");
     vi.stubEnv("IDPAY_API_KEY", "");
     try {
-      expect(gatewayById("sim")).toBeNull();
-      expect(gatewaysFor({ gateways: { zarinpal: true, idpay: true } })).toEqual([]);
+      expect(gatewayById("sim", none)).toBeNull();
+      expect(gatewaysFor({ gateways: { zarinpal: true, idpay: true } }, none)).toEqual([]);
       vi.stubEnv("DEMO", "1");
-      expect(gatewayById("sim")?.id).toBe("sim");
+      expect(gatewayById("sim", none)?.id).toBe("sim");
     } finally { vi.unstubAllEnvs(); }
   });
 

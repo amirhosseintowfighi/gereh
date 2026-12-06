@@ -159,7 +159,10 @@ export type Session = { userId: string; role: Role; name: string; actorId?: stri
 
 export type Settings = {
   siteName: string; supportEmail: string; supportPhone: string; registration: boolean; maintenance: boolean; tax: number;
-  gateways: Record<string, boolean>; smsProvider: string; smsKeySet: boolean; smtpHost: string; smtpPort: number;
+  gateways: Record<string, boolean>;
+  /** services on sale (src/lib/services.ts); off = no new purchase, existing services keep running */
+  services: Record<import("./services").ServiceId, boolean>;
+  smsProvider: string; smsKeySet: boolean; smtpHost: string; smtpPort: number;
   affiliateRate: number;
   /** seller details printed on official invoices */
   legalName: string; sellerNationalId: string; sellerEconomicCode: string; sellerAddress: string; sellerPostalCode: string;

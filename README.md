@@ -69,7 +69,9 @@ integrations/           terraform-provider-gereh (Go)
 - hourly: hourly billing;
 - daily: renewals with wallet auto-pay, overdue → suspend → terminate, reminders, Virtualizor reconciliation and cleanup.
 
-**Payments.** Zarinpal v4 and IDPay are supported, and verification is idempotent. VAT is frozen on each invoice. Official invoices are generated from the buyer's legal details.
+**Payments.** Zarinpal v4, IDPay and iSunnyMoney are supported, and verification is idempotent. Their keys are entered in admin › تنظیمات › «مالی و درگاه» (stored encrypted; the server environment is the fallback). An iSunnyMoney payment the gateway has not decided yet is asked again every 5 minutes, so none is left hanging. VAT is frozen on each invoice. Official invoices are generated from the buyer's legal details.
+
+**Services on sale.** Admin › تنظیمات › «سرویس‌های قابل فروش» switches each service (servers, hosting, domains, PaaS, databases, …) off for new purchases. The server refuses new orders of it from customers by every door (panel, REST API, MCP, assistant), the site hides it from its menus and its page says sales are paused; existing services keep working, renewing and being managed.
 
 ## Public API and Terraform
 
