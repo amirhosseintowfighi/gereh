@@ -11,13 +11,14 @@ async function handle(req: Request, gateway: string) {
     form?.forEach((v, k) => typeof v === "string" && params.set(k, v));
   }
   const authority = params.get("Authority") || params.get("id") || params.get("authority") || "";
-  let ok = false, message = "تراکنش پیدا نشد.";
-  if (authority) {
-    try { ({ ok, message } = await completePayment(await db(), gateway, authority, params)); }
+  let ok = false, pending = false, message = "تراکنش پیدا نشد.";
+  // iSunnyMoney's callback carries our payment id (pid) rather than relying on what the gateway appends
+  if (authority || params.get("pid")) {
+    try { ({ ok, message, pending = false } = await completePayment(await db(), gateway, authority, params)); }
     catch (e) { console.error("[pay] callback", e); message = "تأیید پرداخت با خطا روبه‌رو شد؛ اگر مبلغ کسر شده، تا ۷۲ ساعت بازمی‌گردد یا با پشتیبانی تماس بگیرید."; }
   }
   const dest = new URL("/panel/billing", url.origin);
-  dest.searchParams.set(ok ? "paid" : "failed", "1");
+  dest.searchParams.set(ok ? "paid" : pending ? "pending" : "failed", "1");
   dest.searchParams.set("msg", message);
   return NextResponse.redirect(dest, 303);
 }

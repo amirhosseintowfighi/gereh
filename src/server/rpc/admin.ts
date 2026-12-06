@@ -1,4 +1,6 @@
 import "server-only";
+import { SERVICES, type ServiceId } from "@/lib/services";
+import { credsView, loadPayCreds, PAY_GATEWAYS, savePayCred } from "../pay/creds";
 import { and, count, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Plan } from "@/lib/catalog";
@@ -327,6 +329,7 @@ export const adminRpc = {
     gateways: z.record(z.string(), z.boolean()).optional(), smsProvider: z.string().max(40).optional(), smsKey: z.string().max(200).optional(),
     smtpHost: z.string().max(253).optional(), smtpPort: z.number().int().min(1).max(65535).optional(), smsKeySet: z.boolean().optional(),
     affiliateRate: z.number().int().min(0).max(50).optional(),
+    services: z.partialRecord(z.enum(SERVICES.map((x) => x.id) as [ServiceId, ...ServiceId[]]), z.boolean()).optional(),
     legalName: z.string().max(120).optional(), sellerNationalId: z.string().regex(/^(\d{11})?$/).optional(), sellerEconomicCode: z.string().regex(/^(\d{12}|\d{14})?$/).optional(),
     sellerAddress: z.string().max(300).optional(), sellerPostalCode: z.string().regex(/^(\d{10})?$/).optional(),
     paasDomain: z.string().regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/).max(100).optional(),
@@ -343,9 +346,23 @@ export const adminRpc = {
     const [row] = await ctx.db.select().from(kv).where(eq(kv.key, "settings"));
     const cur = { ...(await getSettings(ctx.db)), ...((row?.value as object) || {}) } as Record<string, unknown>;
     delete cur.payGateway;
-    const next = { ...cur, ...rest, ...(smsKey ? { smsKeyEnc: seal(smsKey), smsKeySet: true } : {}) };
+    const next = { ...cur, ...rest, ...(rest.services ? { services: { ...(cur.services as object), ...rest.services } } : {}), ...(smsKey ? { smsKeyEnc: seal(smsKey), smsKeySet: true } : {}) };
     await ctx.db.insert(kv).values({ key: "settings", value: next }).onConflictDoUpdate({ target: kv.key, set: { value: next } });
     await logAudit(ctx.db, actor(ctx), "ویرایش تنظیمات", Object.keys(patch).join(","), ctx.ip);
+  }),
+
+  /** payment gateway credentials: whether each is set, where from (panel / server environment), never the value */
+  "admin.payGateways": method(z.tuple([]), async (ctx) => {
+    needStaff(ctx, "billing");
+    return credsView(await loadPayCreds(ctx.db));
+  }),
+  /** secret: a new value, "" to remove the panel's value (the environment's then applies), omitted to keep it */
+  "admin.setPayGateway": method(z.tuple([z.enum(PAY_GATEWAYS as [typeof PAY_GATEWAYS[number], ...typeof PAY_GATEWAYS[number][]]), z.object({ secret: z.string().trim().max(200).optional(), sandbox: z.boolean().optional() })]), async (ctx, [gid, p]) => {
+    needStaff(ctx, "billing");
+    if (p.secret && !/^[\x21-\x7e]{6,200}$/.test(p.secret)) fail("کلید درگاه معتبر نیست؛ فقط حروف و اعداد لاتین، بدون فاصله.");
+    await savePayCred(ctx.db, gid, p);
+    await logAudit(ctx.db, actor(ctx), p.secret === "" ? "حذف کلید درگاه از پنل" : p.secret ? "ثبت کلید درگاه" : "تغییر حالت آزمایشی درگاه", gid, ctx.ip);
+    return credsView(await loadPayCreds(ctx.db));
   }),
 
   /** create an incident, or post an update (and optionally resolve) on an existing one */

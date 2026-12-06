@@ -145,7 +145,7 @@ function Create({ t, onClose }: { t: PaasTemplate; onClose: () => void }) {
                   <input dir="ltr" type="password" autoComplete="off" value={proxyUrl} onChange={(e) => setProxyUrl(e.target.value.trim())} placeholder="socks5h://1.2.3.4:1080" className={INPUT + " font-mono text-start"} />
                 </Field>
               )}
-              <p className="text-[11px] text-white/50 leading-6">{proxyMode === "off" ? (proxyOk ? "اپ بدون پروکسی ساخته می‌شود؛ تلگرام و بعضی سرویس‌های خارجی از داخل ایران در دسترس نیستند." : "پروکسی گره فعلاً راه‌اندازی نشده؛ برای تلگرام و سرویس‌های خارجی «پروکسی خودم» را بزنید.") : "ترافیک خروجی اپ (جز شبکه داخلی و سرویس‌های گره) از این پروکسی می‌گذرد. بعداً در تب «تنظیمات › پروکسی خروجی» قابل تغییر است."}</p>
+              <p className="text-[11px] text-white/50 leading-6">{proxyMode === "off" ? (proxyOk ? "اپ بدون پروکسی ساخته می‌شود؛ تلگرام و بعضی سرویس‌های خارجی از داخل ایران در دسترس نیستند." : "پروکسی گره فعلاً راه‌اندازی نشده؛ برای تلگرام و سرویس‌های خارجی «پروکسی خودم» را بزنید.") : "ترافیک خروجی اپ (جز شبکه داخلی و سرویس‌های گره) از این پروکسی می‌گذرد. بعداً در تب «بیلد و اجرا › پروکسی خروجی» قابل تغییر است."}</p>
             </div>
           </Card>
         )}

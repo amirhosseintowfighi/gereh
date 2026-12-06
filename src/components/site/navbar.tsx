@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { BUILDER } from "@/lib/builder";
 import { BTN_P } from "@/lib/cls";
 import { fa } from "@/lib/format";
-import { api, useSession } from "@/lib/store";
+import { api, useDB, useSession } from "@/lib/store";
+import { serviceOfPage, serviceOn } from "@/lib/services";
 import { useApp } from "../app-context";
 import { Wordmark } from "../brand";
 import { DemoBadge } from "../demo-badge";
@@ -31,6 +32,9 @@ export function Navbar() {
   const [mega, setMega] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const megaRef = useRef<HTMLDivElement>(null);
+  // services switched off for sale leave the menus (their pages still explain it)
+  const services = useDB().settings.services;
+  const onSale = (href: string) => { const id = serviceOfPage(href.split("#")[0]); return !id || serviceOn(services, id); };
   const productActive = PRODUCTS.some((g) => g.items.some((i) => !BAR.some((b) => b.href === i.href) && path.startsWith(i.href.split("#")[0]) && i.href !== "/"));
 
   useEffect(() => {
@@ -72,7 +76,7 @@ export function Navbar() {
           <button type="button" onClick={() => setMega((m) => !m)} aria-expanded={mega} aria-controls="products-menu" className={linkCls(productActive || mega) + " !flex items-center gap-1"}>
             محصولات <Icon name="chevron-down" size={14} className={"transition " + (mega ? "rotate-180" : "")} />
           </button>
-          {BAR.map((b) => (
+          {BAR.filter((b) => onSale(b.href)).map((b) => (
             <Link key={b.href} href={b.href as never} aria-current={path.startsWith(b.href) ? "page" : undefined} className={linkCls(path.startsWith(b.href)) + (b.wide ? " hidden xl:grid" : "")}>{b.label}</Link>
           ))}
           {mega && (
@@ -80,7 +84,7 @@ export function Navbar() {
               {PRODUCTS.map((g) => (
                 <div key={g.group}>
                   <p className="px-3 pt-2 pb-1.5 text-[11px] font-bold text-white/45">{g.group}</p>
-                  <ul>{g.items.map((i) => (
+                  <ul>{g.items.filter((i) => onSale(i.href)).map((i) => (
                     <li key={i.href}><Link href={i.href as never} className="flex gap-3 rounded-xl p-3 hover:bg-white/[0.06] transition">
                       <span className="w-10 h-10 rounded-xl grid place-items-center bg-white/[0.06] border border-white/[0.1] shrink-0"><Icon name={i.icon} size={18} className="acc" /></span>
                       <span className="min-w-0"><b className="text-sm flex items-center gap-2">{i.label}{i.badge && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 font-bold">{i.badge}</span>}</b><span className="block text-xs text-white/55 mt-0.5 leading-5">{i.desc}</span></span>
@@ -132,7 +136,7 @@ export function Navbar() {
           {PRODUCTS.map((g) => (
             <div key={g.group} className="mb-1">
               <p className="px-4 pt-3 pb-1 text-[11px] font-bold text-white/45">{g.group}</p>
-              {g.items.map((i) => (
+              {g.items.filter((i) => onSale(i.href)).map((i) => (
                 <Link key={i.href} href={i.href as never} aria-current={path === i.href ? "page" : undefined}
                   className={"w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-start " + (path === i.href ? "bg-white/15 font-bold" : "hover:bg-white/10 text-white/85")}>
                   <Icon name={i.icon} size={18} className="acc shrink-0" />

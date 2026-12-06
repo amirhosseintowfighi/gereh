@@ -9,7 +9,9 @@ import type { DB, Tx } from "../db/client";
 import { coupons, domainContacts, invoiceItems, invoices, payments, plans, servers, tlds, transactions, users } from "../db/schema";
 import { enqueue } from "../jobs";
 import { getLocations } from "../locations";
+import { loadPayCreds } from "../pay/creds";
 import { gatewayById, gatewaysFor } from "../pay/gateways";
+import { serviceOffMessage, serviceOn, skuService } from "@/lib/services";
 import { getSettings } from "../state";
 import { AppError, fail, logActivity, logAudit, nextId, notify, rid } from "../util";
 import { fulfil, type FulfilItem } from "./fulfil";
@@ -100,13 +102,17 @@ async function couponRule(db: DB | Tx, raw: string, lock = false) {
 
 async function startPayment(ctx: Ctx, userId: string, amountToman: number, invoiceId: string | null, description: string, origin: string) {
   const settings = await getSettings(ctx.db);
-  const gw = gatewaysFor(settings)[0];
+  const gw = gatewaysFor(settings, await loadPayCreds(ctx.db))[0];
   if (!gw) fail("درگاه پرداخت آنلاین موقتا غیرفعال است.");
   const [u] = await ctx.db.select({ phone: users.phone, email: users.email }).from(users).where(eq(users.id, userId));
   const pid = rid("pay");
   await ctx.db.insert(payments).values({ id: pid, userId, invoiceId, amount: amountToman, gateway: gw!.id });
   try {
-    const r = await gw!.start({ paymentId: pid, amount: amountToman, callback: origin + "/api/pay/callback/" + gw!.id, description, mobile: u?.phone || undefined, email: u?.email });
+    // iSunnyMoney wants a unique integer order number (100001 upwards, atomic) and calls back without a reliable id of
+    // its own, so its callback names our payment
+    const orderNo = gw!.id === "isunnymoney" ? Number((await nextId(ctx.db, "ISM", 100000)).slice(4)) : undefined;
+    const callback = origin + "/api/pay/callback/" + gw!.id + (gw!.id === "isunnymoney" ? "?pid=" + pid : "");
+    const r = await gw!.start({ paymentId: pid, amount: amountToman, callback, description, mobile: u?.phone || undefined, email: u?.email, orderNo });
     await ctx.db.update(payments).set({ authority: r.authority }).where(eq(payments.id, pid));
     return { redirect: r.redirect };
   } catch (e) {
@@ -134,14 +140,19 @@ async function creditVerified(tx: Tx, p: typeof payments.$inferSelect, label: st
   await notify(tx, p.userId, "wallet", "مبلغ " + p.amount.toLocaleString("fa-IR") + " تومان به کیف پول شما اضافه شد");
 }
 
-/** gateway callback → verify → settle; idempotent on repeated callbacks */
-export async function completePayment(db: DB, gatewayId: string, authority: string, params: URLSearchParams): Promise<{ ok: boolean; invoiceId: string | null; message: string }> {
-  const gw = gatewayById(gatewayId);
-  const [p] = await db.select().from(payments).where(and(eq(payments.gateway, gatewayId), eq(payments.authority, authority)));
-  if (!gw || !p) return { ok: false, invoiceId: null, message: "تراکنش پیدا نشد." };
+/** gateway callback → verify → settle; idempotent on repeated callbacks. The payment is found by the gateway's
+    authority, or by our own id (`pid` in the callback, iSunnyMoney); either way it is verified server to server with
+    the authority stored when it started, so neither value from the callback is trusted. */
+export async function completePayment(db: DB, gatewayId: string, authority: string, params: URLSearchParams): Promise<{ ok: boolean; invoiceId: string | null; message: string; pending?: boolean; unanswered?: boolean }> {
+  const gw = gatewayById(gatewayId, await loadPayCreds(db));
+  const pid = params.get("pid") || "";
+  const [p] = authority || pid ? await db.select().from(payments).where(and(eq(payments.gateway, gatewayId), authority ? eq(payments.authority, authority) : eq(payments.id, pid))) : [];
+  if (!gw || !p || !p.authority) return { ok: false, invoiceId: null, message: "تراکنش پیدا نشد." };
   if (p.status === "paid") return { ok: true, invoiceId: p.invoiceId, message: "پرداخت قبلا ثبت شده است." };
   if (p.status === "failed") return { ok: false, invoiceId: p.invoiceId, message: "این تراکنش ناموفق بوده است." };
-  const v = await gw.verify(authority, p.amount, params);
+  const v = await gw.verify(p.authority, p.amount, params);
+  // not decided yet: the payment stays open and pay.sweep asks the gateway again
+  if (!v.ok && v.pending) return { ok: false, invoiceId: p.invoiceId, message: v.reason, pending: true, unanswered: v.unanswered };
   if (!v.ok) {
     await db.update(payments).set({ status: "failed", verifiedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
     return { ok: false, invoiceId: p.invoiceId, message: v.reason };
@@ -189,6 +200,29 @@ export async function completePayment(db: DB, gatewayId: string, authority: stri
   return { ok: true, invoiceId: p.invoiceId, message: "پرداخت با موفقیت انجام شد. کد پیگیری: " + v.refId };
 }
 
+/** every 5 minutes: payments a gateway left undecided (iSunnyMoney) are asked again, so none is left hanging: paid →
+    settled; refused → failed; still "pending" an hour after it started → failed (the bank session is long gone); no
+    readable answer for six hours → staff are told to check it by hand (it may have been paid) */
+export async function sweepPayments(db: DB, now = new Date()) {
+  const open = await db.select().from(payments).where(and(eq(payments.status, "pending"), eq(payments.gateway, "isunnymoney"), sql`${payments.authority} is not null`,
+    sql`${payments.createdAt} < ${new Date(now.getTime() - 2 * 60_000)}`, sql`${payments.createdAt} > ${new Date(now.getTime() - 6 * 3600_000)}`));
+  let settled = 0, failed = 0;
+  for (const p of open) {
+    const r = await completePayment(db, p.gateway, p.authority!, new URLSearchParams());
+    const age = now.getTime() - p.createdAt.getTime();
+    if (r.ok) { settled++; continue; }
+    if (!r.pending) { failed++; continue; }
+    if (!r.unanswered && age > 60 * 60_000) {
+      await db.update(payments).set({ status: "failed", verifiedAt: now }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
+      failed++;
+    } else if (age > 6 * 3600_000 - 5 * 60_000) {
+      const staff = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), inArray(users.staffRole, ["owner", "finance"])));
+      for (const s of staff) await notify(db, s.id, "wallet", "پرداخت " + p.id + " (" + p.amount.toLocaleString("fa-IR") + " تومان) شش ساعت بی‌پاسخ ماند؛ در پنل آی‌سانی‌مانی بررسی کنید.");
+    }
+  }
+  return { checked: open.length, settled, failed };
+}
+
 export const billingRpc = {
   /** POST /checkout/quote — validates a coupon and returns its rule (the cart prices it locally) */
   "billing.quote": method(z.tuple([z.string().max(40), amount]), async (ctx, [code, subtotal]) => {
@@ -199,6 +233,9 @@ export const billingRpc = {
 
   "billing.checkout": method(z.tuple([z.array(skuSchema).min(1).max(30), z.string().max(40).optional()]), async (ctx, [skus, coupon]) => {
     const a = needUser(ctx);
+    // services the owner switched off take no new orders (admin › تنظیمات › «سرویس‌های قابل فروش»)
+    const { services } = await getSettings(ctx.db);
+    for (const s of skus) { const sv = skuService(s.t); if (sv && !serviceOn(services, sv)) fail(serviceOffMessage(sv)); }
     const cat = await catalog(ctx.db);
     // an extra IPv4 is bought for one of the buyer's own servers (the name on the invoice is the server's real name)
     for (const s of skus) {

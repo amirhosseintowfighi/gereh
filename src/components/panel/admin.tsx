@@ -1,4 +1,5 @@
 "use client";
+import { PayGatewaysCard, ServicesCard } from "./admin-sale";
 import { AdvisorAdminCard } from "./advisor";
 import { MonitorAdminCard } from "./monitor";
 import { BotAdminCard } from "./assistant-bots";
@@ -663,7 +664,7 @@ export function AdminSettings() {
   const { notify } = useApp();
   const canDo = useCan();
   // each tab follows its server permission: general/notify/support-ai "settings", finance "billing", staff "staff"
-  const tabs = [{ id: "general", label: "عمومی", icon: "settings-2", p: "settings:manage" }, { id: "finance", label: "مالی و درگاه", icon: "wallet", p: "billing:manage" }, { id: "notify", label: "پیامک و ایمیل", icon: "mail", p: "settings:manage" }, { id: "staff", label: "مدیران و دسترسی", icon: "users", p: "staff:manage" }, { id: "support-ai", label: "پشتیبانی AI", icon: "sparkles", p: "settings:manage" }].filter((x) => canDo(x.p as Perm));
+  const tabs = [{ id: "general", label: "عمومی", icon: "settings-2", p: "settings:manage" }, { id: "services", label: "سرویس‌های قابل فروش", icon: "store", p: "settings:manage" }, { id: "finance", label: "مالی و درگاه", icon: "wallet", p: "billing:manage" }, { id: "notify", label: "پیامک و ایمیل", icon: "mail", p: "settings:manage" }, { id: "staff", label: "مدیران و دسترسی", icon: "users", p: "staff:manage" }, { id: "support-ai", label: "پشتیبانی AI", icon: "sparkles", p: "settings:manage" }].filter((x) => canDo(x.p as Perm));
   const [picked, setTab] = useState("");
   const tab = tabs.some((x) => x.id === picked) ? picked : tabs[0]?.id ?? "";
   const [s, setS] = useState(db.settings);
@@ -675,6 +676,7 @@ export function AdminSettings() {
       <div className="mb-5"><Tabs size="sm" value={tab} onChange={setTab} label="بخش تنظیمات" options={tabs.map(({ p: _p, ...x }) => x)} /></div>
       <div key={tab} className="fade-in" role="tabpanel">
         {tab === "support-ai" && <SupportAiSettingsCard />}
+        {tab === "services" && <ServicesCard />}
         {tab === "general" && <div className="mb-4"><SeedDataCard /></div>}
         {tab === "general" && (
           <Card title="تنظیمات عمومی" icon="settings-2">
@@ -704,12 +706,13 @@ export function AdminSettings() {
         {tab === "finance" && (
           <Card title="مالی و درگاه پرداخت" icon="wallet">
             <Field className="max-w-xs" label="نرخ مالیات بر ارزش افزوده (٪)"><input value={s.tax} inputMode="numeric" onChange={(e) => setS((x) => ({ ...x, tax: Math.min(100, +amountInput(e.target.value) || 0) }))} dir="ltr" className={INPUT + " text-start tabular"} /></Field>
+            <PayGatewaysCard toggles={s.gateways} onToggle={(k, v) => setS((x) => ({ ...x, gateways: { ...x.gateways, [k]: v } }))} />
             <div className="mt-6 grid sm:grid-cols-2 gap-2 max-w-3xl">
-              {[["zarinpal", "زرین‌پال"], ["idpay", "آیدی‌پی"], ["wallet", "کیف پول داخلی"], ["crypto", "پرداخت رمزارزی"]].map(([k, l]) => (
+              {[["wallet", "کیف پول داخلی"], ["crypto", "پرداخت رمزارزی"]].map(([k, l]) => (
                 <div key={k} className="flex items-center justify-between p-4 rounded-xl bg-white/[0.03] border border-white/[0.07]"><span className="text-sm font-bold flex items-center gap-2"><Icon name="lock" size={15} className="text-white/55" />{l}</span><Switch on={!!s.gateways[k]} label={l} onChange={(v) => setS((x) => ({ ...x, gateways: { ...x.gateways, [k]: v } }))} /></div>
               ))}
             </div>
-            <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { if (!Object.values(s.gateways).some(Boolean)) throw new Error("حداقل یک روش پرداخت باید فعال باشد."); await save({ tax: s.tax, gateways: s.gateways }); }}>ذخیره</AsyncButton></div>
+            <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { if (!Object.values(s.gateways).some(Boolean)) throw new Error("حداقل یک روش پرداخت باید فعال باشد."); await save({ tax: s.tax, gateways: s.gateways }); }}>ذخیره مالیات و روش‌های پرداخت</AsyncButton></div>
           </Card>
         )}
         {tab === "notify" && (
