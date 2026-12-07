@@ -16,7 +16,8 @@ type Code = { userId: string; accountId: string; kind: BotKind; exp: number };
 
 export async function newLinkCode(db: DB, who: { userId: string; accountId: string }, kind: BotKind) {
   await db.delete(kv).where(and(like(kv.key, "botlink:%"), sql`coalesce((${kv.value}->>'exp')::bigint, 0) < ${Date.now()}`));
-  const code = randomBytes(12).toString("base64url");
+  // hex: safe in every messenger's deep-link start parameter, and easy to type when it has to be sent by hand
+  const code = randomBytes(12).toString("hex");
   const exp = Date.now() + LINK_TTL_MS;
   await db.insert(kv).values({ key: "botlink:" + code, value: { userId: who.userId, accountId: who.accountId, kind, exp } satisfies Code });
   return { code, exp };

@@ -168,3 +168,15 @@ describe("services switched off for sale", () => {
     await fails("admin.saveSettings", { services: { nope: false } });
   });
 });
+
+describe("the bank's return link", () => {
+  it("sends the customer back to the site's public address, not the app's internal one", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://gereh.example");
+    const { SITE_URL } = await import("@/lib/seo");
+    const { GET } = await import("@/app/api/pay/callback/[gateway]/route");
+    const res = await GET(new Request("https://localhost:3000/api/pay/callback/zarinpal?Authority=nope&Status=OK"), { params: Promise.resolve({ gateway: "zarinpal" }) } as never);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")!.startsWith(SITE_URL + "/panel/billing?failed=1")).toBe(true);
+    expect(res.headers.get("location")).not.toContain("localhost");
+  });
+});

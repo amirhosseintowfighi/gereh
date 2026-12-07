@@ -31,6 +31,10 @@ function LinkModal({ link, onClose }: { link: { kind: BotKind; v: BotLinkView };
         </div>
         <div className="rounded-xl bg-black/30 p-3"><CopyText text={link.v.url} className="font-mono text-xs break-all" label="لینک اتصال" /></div>
         <a href={link.v.url} target="_blank" rel="noopener noreferrer" className={BTN_P + BTN_MD + " w-full justify-center"}><Icon name="send" size={15} />باز کردن {BOT_LABEL[link.kind]}</a>
+        <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-3">
+          <p className="text-xs text-white/60 mb-2">اگر ربات بعد از Start وصل نشد، این پیام را برای ربات @{link.v.username} بفرستید:</p>
+          <CopyText text={"/start " + link.v.code} className="font-mono text-xs break-all" label="پیام اتصال" />
+        </div>
         <p className="text-[11px] text-white/45">پس از اتصال، دستیار گره در این گفتگو با دسترسی‌های شما پاسخ می‌دهد و هزینه آن مثل پنل از کیف پول کم می‌شود. رمزها و کلیدها هرگز در پیام‌رسان فرستاده نمی‌شوند.</p>
       </div> : <p className="text-sm text-white/70">این لینک منقضی شد؛ دوباره روی «اتصال» بزنید.</p>}
     </Modal>
@@ -116,8 +120,9 @@ function BotAdminRow({ b, reload }: { b: BotAdminView; reload: () => void }) {
         {tg && b.proxySource === "admin" && <AsyncButton className={BTN_G + BTN_SM} onClick={async () => { await api.assistantBots.save(b.kind, { proxy: "" }); notify("پروکسی حذف شد"); reload(); }}>حذف پروکسی</AsyncButton>}
         <AsyncButton className={BTN_G + BTN_SM} onClick={async () => { const r = await api.assistantBots.test(b.kind); notify((r.ok ? "اتصال برقرار است: " : "ناموفق: ") + r.detail, r.ok ? "check" : "x"); reload(); }}><Icon name="activity" size={14} />تست اتصال</AsyncButton>
         <AsyncButton className={BTN_P + BTN_SM} onClick={async () => {
-          await api.assistantBots.save(b.kind, { ...(token ? { token } : {}), ...(proxy ? { proxy } : {}), mode, enabled });
-          setToken(""); setProxy(""); notify("تنظیمات ربات ذخیره شد؛ «تست اتصال» را بزنید", "check"); reload();
+          const r = await api.assistantBots.save(b.kind, { ...(token ? { token } : {}), ...(proxy ? { proxy } : {}), mode, enabled });
+          setToken(""); setProxy("");
+          notify(r ? (r.ok ? "ذخیره شد و ربات وصل است: " + r.detail : "ذخیره شد، ولی اتصال ناموفق بود: " + r.detail) : "تنظیمات ربات ذخیره شد", r && !r.ok ? "x" : "check"); reload();
         }}>ذخیره</AsyncButton>
       </div>
     </div>
