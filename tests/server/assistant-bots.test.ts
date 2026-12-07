@@ -94,7 +94,8 @@ describe("assistant bots: linking", () => {
   it("a one-time code links the chat to the person; reuse, expiry and a wrong code fail", async () => {
     await asUser();
     const v = await call<BotLinkView>("assistant.botLink", "telegram");
-    expect(v.url).toMatch(/^https:\/\/t\.me\/gereh_tg_bot\?start=[\w-]{16}$/);
+    expect(v.url).toMatch(/^https:\/\/t\.me\/gereh_tg_bot\?start=[0-9a-f]{24}$/);
+    expect(v.url.endsWith("start=" + v.code)).toBe(true);
     expect(v.expiresAt - Date.now()).toBeLessThanOrEqual(10 * 60_000);
     expect((await call<BotLinkView>("assistant.botLink", "bale")).url).toMatch(/^https:\/\/ble\.ir\/gereh_bale_bot\?start=/);
     const code = v.url.split("start=")[1];
@@ -275,15 +276,31 @@ describe("assistant bots: security", () => {
     expect(api.calls.some((c) => JSON.stringify(c.body).includes(TG_TOKEN))).toBe(false);
   });
 
-  it("the webhook needs the path secret and the secret header", async () => {
+  it("the webhook needs the path secret; Telegram also its secret header, Bale (which sends none) only when present", async () => {
     const { POST } = await import("@/app/api/bot/[kind]/[secret]/route");
-    const post = (secret: string, header: string | null, text = "/help") => POST(new Request("http://x/api/bot/bale/" + secret, { method: "POST", headers: header ? { "x-telegram-bot-api-secret-token": header } : {}, body: JSON.stringify(message(321, text)) }), { params: Promise.resolve({ kind: "bale", secret }) } as never);
-    expect((await post("wrong", hookSecret("bale"))).status).toBe(404);
-    expect((await post(botSecret("bale"), null)).status).toBe(401);
-    expect((await post(botSecret("bale"), "nope")).status).toBe(401);
+    const post = (kind: "bale" | "telegram", secret: string, header: string | null, chat: number) => POST(new Request("http://x/api/bot/" + kind + "/" + secret, { method: "POST", headers: header ? { "x-telegram-bot-api-secret-token": header } : {}, body: JSON.stringify(message(chat, "/help")) }), { params: Promise.resolve({ kind, secret }) } as never);
+    expect((await post("bale", "wrong", hookSecret("bale"), 321)).status).toBe(404);
+    expect((await post("bale", botSecret("bale"), "nope", 321)).status).toBe(401);
     expect(out(321)).toHaveLength(0);
-    expect((await post(botSecret("bale"), hookSecret("bale"))).status).toBe(200);
+    // Bale's setWebhook takes only a URL, so its updates come without the header: they must be accepted
+    expect((await post("bale", botSecret("bale"), null, 321)).status).toBe(200);
     expect(last(321)).toContain("وصل کنید");
+    expect((await post("bale", botSecret("bale"), hookSecret("bale"), 322)).status).toBe(200);
+    // Telegram always sends it back: without it, refused
+    expect((await post("telegram", botSecret("telegram"), null, 323)).status).toBe(401);
+    expect((await post("telegram", botSecret("telegram"), hookSecret("telegram"), 323)).status).toBe(200);
+  });
+
+  it("a chat not linked yet can send the code by hand (bare or after /start)", async () => {
+    await asUser();
+    const v = await call<BotLinkView>("assistant.botLink", "bale");
+    await say("bale", 777, v.code);
+    expect(last(777)).toContain("وصل شد");
+    const v2 = await call<BotLinkView>("assistant.botLink", "bale");
+    // a linked chat treats a code-shaped message as an ordinary message, not a new link
+    expect(await (await db()).select().from(assistantBotChats)).toHaveLength(1);
+    await say("bale", 778, "/start " + v2.code);
+    expect(last(778)).toContain("وصل شد");
   });
 
   it("rate limits per chat (one notice, then silence) and per person", async () => {
@@ -347,7 +364,8 @@ describe("assistant bots: transport and receiving", () => {
     expect(r.ok).toBe(true);
     const hook = api.calls.find((c) => c.method === "setWebhook")!;
     expect(hook.host).toBe("tapi.bale.ai");
-    expect(hook.body.secret_token).toBe(hookSecret("bale"));
+    // Bale's setWebhook gets only the URL
+    expect(hook.body).toEqual({ url: expect.stringContaining("/api/bot/bale/" + botSecret("bale")) });
     expect(String(hook.body.url)).toContain("/api/bot/bale/" + botSecret("bale"));
     const views = await call<{ kind: string; tokenSet: boolean }[]>("assistant.adminBots");
     expect(JSON.stringify(views)).not.toContain(TG_TOKEN);

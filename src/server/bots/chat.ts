@@ -54,7 +54,8 @@ export function scrubSecrets(v: unknown, depth = 0): unknown {
 const helpUnknown = (kind: BotKind) =>
   "سلام! من **دستیار گره** هستم.\nبرای استفاده، این گفتگو را به حساب گره خود وصل کنید:\n" +
   "۱. در پنل گره، صفحه «دستیار گره» یا «حساب › اعلان‌ها»، روی «اتصال به " + BOT_NAME[kind] + "» بزنید.\n" +
-  "۲. لینک یا QR نمایش‌داده‌شده را باز کنید و Start را بزنید (لینک ۱۰ دقیقه معتبر و یک‌بارمصرف است).\n\n" + panel("/panel/assistant");
+  "۲. لینک یا QR نمایش‌داده‌شده را باز کنید و Start را بزنید (لینک ۱۰ دقیقه معتبر و یک‌بارمصرف است).\n" +
+  "اگر وصل نشد، کدی را که پنل نشان می‌دهد همین‌جا بفرستید.\n\n" + panel("/panel/assistant");
 const helpLinked = (name: string) =>
   "این گفتگو به حساب **" + name + "** وصل است. سؤال یا درخواستتان را بنویسید؛ مثلاً «وضعیت سرورهایم چطور است؟»\n\n" +
   "/new گفتگوی جدید\n/status خلاصه وضعیت سرویس‌ها\n/balance موجودی کیف پول\n/unlink قطع اتصال این گفتگو\n/help همین راهنما\n\n" +
@@ -206,8 +207,11 @@ export async function handleUpdate(db: DB, kind: BotKind, u: TgUpdate): Promise<
   const [first, ...rest] = text.split(/\s+/);
   const cmd = first.startsWith("/") ? first.replace(/@\w+$/, "").toLowerCase() : "";
 
-  if (cmd === "/start" && rest[0]) {
-    const code = await claimCode(db, kind, rest[0]);
+  // the link code arrives as "/start <code>" from the deep link; a messenger whose link does not carry it (or a person
+  // who copies the code from the panel) can also send "/start <code>" or the bare code in a chat not linked yet
+  const bare = !cmd && !rest.length && /^[0-9a-f]{24}$/.test(first) && !(await linkByChat(db, kind, chatId)) ? first : "";
+  if ((cmd === "/start" && rest[0]) || bare) {
+    const code = await claimCode(db, kind, bare || rest[0]);
     const r = code && (await linkChat(db, kind, chatId, msg.chat.username ? "@" + msg.chat.username : msg.chat.first_name ?? "", code));
     if (!r) { await sendText(c, chatId, "این لینک نامعتبر یا منقضی شده است. از پنل گره لینک جدید بگیرید (هر لینک ۱۰ دقیقه معتبر و یک‌بارمصرف است).\n" + panel("/panel/assistant")); return; }
     await sendText(c, chatId, "✅ این گفتگو به حساب **" + r.user.name + "** وصل شد" + (r.link.notifyChannelId ? " و اعلان‌های حساب هم اینجا ارسال می‌شود" : "") + ".\n\n" + helpLinked(r.user.name));

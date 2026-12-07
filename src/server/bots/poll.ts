@@ -37,6 +37,8 @@ async function offsetOf(db: DB, kind: BotKind) {
 async function setStatus(db: DB, kind: BotKind, v: { at: number; error: string }) {
   await db.insert(kv).values({ key: "botstatus:" + kind, value: v }).onConflictDoUpdate({ target: kv.key, set: { value: v } });
 }
+/** a webhook update arrived (the admin card's «آخرین دریافت») */
+export const markReceived = (db: DB, kind: BotKind) => setStatus(db, kind, { at: Date.now(), error: "" });
 export async function pollStatus(db: DB, kind: BotKind) {
   const [r] = await db.select().from(kv).where(eq(kv.key, "botstatus:" + kind));
   return (r?.value as { at: number; error: string } | undefined) ?? null;
@@ -59,7 +61,7 @@ export async function pollOnce(db: DB, kind: BotKind, owner: string = POLL_OWNER
   const offset = await offsetOf(db, kind);
   let updates: TgUpdate[];
   try {
-    updates = await botApi<TgUpdate[]>(c, "getUpdates", { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] }, (timeoutSec + 15) * 1000);
+    updates = await botApi<TgUpdate[]>(c, "getUpdates", kind === "telegram" ? { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] } : { offset, timeout: timeoutSec }, (timeoutSec + 15) * 1000);
   } catch (e) {
     // a webhook is still set: polling needs it removed
     if (e instanceof BotApiError && e.code === 409) await botApi(c, "deleteWebhook", { drop_pending_updates: false }).catch(() => {});
@@ -88,8 +90,12 @@ export function startBotPoller(getDb: () => Promise<DB>) {
     let backoff = 1000;
     while (running) {
       try {
+        const t0 = Date.now();
         const r = await pollOnce(await getDb(), kind);
         if (r.state !== "ok") await sleep(r.state === "busy" ? 20_000 : 10_000);
+        // a messenger that answers getUpdates at once instead of holding it (no long polling) is asked every 2 seconds,
+        // not in a tight loop that runs into its rate limit
+        else if (!r.got && Date.now() - t0 < 2000) await sleep(2000);
         else if (chains.size > 32) await r.done;
         backoff = 1000;
       } catch (e) {
@@ -110,7 +116,8 @@ export async function applyMode(db: DB, kind: BotKind): Promise<{ ok: boolean; d
     const me = await botApi<{ username?: string }>(c, "getMe");
     const username = (me.username ?? "").replace(/^@/, "");
     if (username && username !== c.username) await saveBot(db, kind, { username });
-    if (c.mode === "webhook") await botApi(c, "setWebhook", { url: webhookUrl(kind), secret_token: hookSecret(kind), allowed_updates: ["message", "callback_query"] });
+    // Bale's setWebhook takes only the URL (no secret_token, no allowed_updates); its path secret authenticates it
+    if (c.mode === "webhook") await botApi(c, "setWebhook", kind === "telegram" ? { url: webhookUrl(kind), secret_token: hookSecret(kind), allowed_updates: ["message", "callback_query"] } : { url: webhookUrl(kind) });
     else await botApi(c, "deleteWebhook", { drop_pending_updates: false });
     return { ok: true, detail: "@" + username + " — " + (c.mode === "webhook" ? "وب‌هوک تنظیم شد" : "دریافت دوره‌ای (long polling)" + (kind === "telegram" ? (c.proxy ? " از طریق پروکسی" : " بدون پروکسی") : "")), username, mode: c.mode };
   } catch (e) {

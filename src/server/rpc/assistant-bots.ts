@@ -21,7 +21,7 @@ export async function botLinkFor(ctx: Ctx, k: BotKind) {
   if (!c.enabled || !c.username) fail("ربات " + BOT_NAME[k] + " هنوز راه‌اندازی نشده است.");
   await rateLimit(ctx.db, "botlink:" + a.user.id, 10, 600);
   const { code, exp } = await newLinkCode(ctx.db, { userId: a.user.id, accountId: a.uid }, k);
-  return { url: c.link + c.username + "?start=" + code, expiresAt: exp, username: c.username };
+  return { url: c.link + c.username + "?start=" + code, code, expiresAt: exp, username: c.username };
 }
 
 const hostOf = (url: string) => { try { const u = new URL(url); return u.hostname + (u.port ? ":" + u.port : ""); } catch { return ""; } };
@@ -76,6 +76,12 @@ export const assistantBotsRpc = {
     if (p.mode === "webhook" && !publicHttps()) fail("وب‌هوک به نشانی https عمومی سایت نیاز دارد (NEXT_PUBLIC_SITE_URL)؛ حالت دریافت دوره‌ای را انتخاب کنید.");
     await saveBot(ctx.db, k, { token: p.token, proxy: p.proxy, mode: p.mode, enabled: p.enabled, ...(p.token ? { username: "" } : {}) });
     await logAudit(ctx.db, actor(ctx), "تنظیم ربات " + BOT_NAME[k] + (p.token ? " (توکن جدید)" : "") + (p.proxy !== undefined && p.proxy !== null ? (p.proxy ? " (پروکسی)" : " (حذف پروکسی)") : ""), "assistant_bots", ctx.ip);
+    // a new token (or mode) takes effect at once: the bot's username is read and the webhook set or removed. Before,
+    // nothing happened until «تست اتصال»: the username stayed empty (no «اتصال به بله» button for customers) and a
+    // webhook-mode bot received nothing.
+    const c = await botConf(ctx.db, k);
+    if (!c.token || !c.enabled || (!p.token && !p.mode && !p.proxy)) return null;
+    return (await import("../bots/poll")).applyMode(ctx.db, k);
   }),
 
   /** «تست اتصال»: getMe through the proxy, then the webhook set (with its secret header) or removed for polling */

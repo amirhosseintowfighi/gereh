@@ -517,7 +517,7 @@ export const api = {
     unlink: (id: string) => rpc("assistant.botUnlink", id),
     staffMode: (id: string, on: boolean) => rpc("assistant.botStaffMode", id, on),
     admin: () => rpc<BotAdminView[]>("assistant.adminBots"),
-    save: (kind: BotKind, p: { token?: string | null; proxy?: string | null; mode?: "auto" | "webhook" | "poll"; enabled?: boolean }) => rpc("assistant.adminBotSave", kind, p),
+    save: (kind: BotKind, p: { token?: string | null; proxy?: string | null; mode?: "auto" | "webhook" | "poll"; enabled?: boolean }) => rpc<BotTestResult | null>("assistant.adminBotSave", kind, p),
     test: (kind: BotKind) => rpc<BotTestResult>("assistant.adminBotTest", kind),
   },
   notify: {

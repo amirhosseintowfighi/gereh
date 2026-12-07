@@ -120,7 +120,11 @@ export class IsunnyMoney implements Gateway {
       }
       return { ok: true, refId: String(data.trans_id ?? authority) };
     }
-    if (ISUNNY_DEAD.has(status)) return { ok: false, reason: "پرداخت انجام نشد؛ اگر مبلغی کسر شده، خودکار بازمی‌گردد." };
+    if (ISUNNY_DEAD.has(status)) {
+      // the gateway's own words, for staff (sudo gereh logs): why it said no
+      console.warn("[pay] isunnymoney declined", authority, JSON.stringify({ status, gateway_status: data.gateway_status, message: json.message }).slice(0, 300));
+      return { ok: false, reason: "پرداخت انجام نشد؛ اگر مبلغی کسر شده، خودکار بازمی‌گردد." };
+    }
     if (status === "pending") return { ok: false, pending: true, reason: "پرداخت هنوز در درگاه تأیید نشده است؛ چند دقیقه دیگر خودکار بررسی می‌شود." };
     // neither paid, nor refused, nor pending: an answer we cannot read
     console.error("[pay] isunnymoney unreadable verify", authority, JSON.stringify(json).slice(0, 300));

@@ -7,5 +7,6 @@ export type BotAdminView = {
   setMode: "auto" | "webhook" | "poll"; mode: "webhook" | "poll";
   proxySource: string; proxyHost: string; publicHttps: boolean; lastPoll: string; lastError: string;
 };
-export type BotLinkView = { url: string; expiresAt: number; username: string; ttlMs: number };
+/** code: the same one-time code, for sending "/start <code>" by hand when the link does not carry it */
+export type BotLinkView = { url: string; code: string; expiresAt: number; username: string; ttlMs: number };
 export type BotTestResult = { ok: boolean; detail: string; username: string; mode: "webhook" | "poll" };

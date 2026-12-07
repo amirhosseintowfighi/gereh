@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/server/ctx";
+import { SITE_URL } from "@/lib/seo";
 import { completePayment } from "@/server/rpc/billing";
 
 /** the bank redirects the customer here (GET or POST); we verify server-to-server, then send them to billing */
@@ -17,7 +18,9 @@ async function handle(req: Request, gateway: string) {
     try { ({ ok, message, pending = false } = await completePayment(await db(), gateway, authority, params)); }
     catch (e) { console.error("[pay] callback", e); message = "تأیید پرداخت با خطا روبه‌رو شد؛ اگر مبلغ کسر شده، تا ۷۲ ساعت بازمی‌گردد یا با پشتیبانی تماس بگیرید."; }
   }
-  const dest = new URL("/panel/billing", url.origin);
+  // behind the reverse proxy the request's own address is the app's internal one (https://localhost:3000), so the
+  // customer goes back to the site's public address (NEXT_PUBLIC_SITE_URL) whenever it is configured
+  const dest = new URL("/panel/billing", process.env.NEXT_PUBLIC_SITE_URL ? SITE_URL : url.origin);
   dest.searchParams.set(ok ? "paid" : pending ? "pending" : "failed", "1");
   dest.searchParams.set("msg", message);
   return NextResponse.redirect(dest, 303);
