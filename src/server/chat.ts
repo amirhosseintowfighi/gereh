@@ -1,6 +1,7 @@
 /* Live chat between site visitors and staff. A visitor starts a chat and gets a random token (kept in
    localStorage); only its SHA-256 is stored, and every visitor call is authorised by that token alone,
    so a chat id leaking does not expose the conversation. Staff answer from /admin/chats. */
+import { alertStaff } from "./bots/staff";
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, ne } from "drizzle-orm";
@@ -57,6 +58,7 @@ export async function startChat(ctx: Ctx, input: z.input<typeof START>, origin: 
       { chatId: id, from: "system", text: "پیام شما به پشتیبانی رسید؛ معمولاً در چند دقیقه پاسخ می‌دهیم." + (tips.length ? " تا آن موقع شاید این راهنماها کمک کنند: " + tips.map((a) => "[" + a.title + "](/kb/" + a.slug + ")").join("، ") : "") },
     ]);
     await enqueue(tx, "support.ai", { chatId: id });
+    await alertStaff(tx, { area: "tickets:view", text: "🟢 **گفتگوی آنلاین جدید** — " + b.name + (email ? " <" + email + ">" : "") + "\n\n" + (b.text.length > 600 ? b.text.slice(0, 600) + "…" : b.text), reply: { type: "c", id }, path: "/admin/chats?id=" + id });
   });
   const s = await getSettings(ctx.db);
   void sendEmail(s.supportEmail, "گفتگوی آنلاین جدید: " + b.name, b.name + (email ? " <" + email + ">" : "") + "\n\n" + b.text + "\n\n" + origin + "/admin/chats?id=" + id).catch(() => {});
@@ -75,6 +77,7 @@ export async function visitorSend(ctx: Ctx, header: string | null, input: unknow
   await rateLimit(ctx.db, "chat:msg:" + c.id, 20, 60);
   await ctx.db.transaction(async (tx) => {
     await tx.insert(chatMessages).values({ chatId: c.id, from: "visitor", author: c.name, text });
+    await alertStaff(tx, { area: "tickets:view", text: "💬 **" + c.name + "** (گفتگوی آنلاین):\n" + (text.length > 600 ? text.slice(0, 600) + "…" : text), reply: { type: "c", id: c.id }, path: "/admin/chats?id=" + c.id });
     await tx.update(chats).set({ status: "open", unread: true, lastAt: new Date() }).where(eq(chats.id, c.id));
     // «پشتیبانی AI» may answer while no staff member has joined (off unless enabled in its settings)
     if (!c.agent) await enqueue(tx, "support.ai", { chatId: c.id });

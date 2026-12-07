@@ -67,6 +67,8 @@ const handlers: Record<JobType, Handler> = {
   "paas.diskBackup": (db, p) => paasDiskBackup(db, p as never),
   "inquiry.settle": (db) => settleInquiry(db),
   // undecided gateway payments (iSunnyMoney) asked again; lazy: it reaches the billing RPC module
+  // «حالت مدیریت» alerts to staff chats (src/server/bots/staff.ts); lazy: the bot modules reach the RPC registry
+  "bot.staff": async (db, p) => { const { sendStaffAlert } = await import("../bots/staff"); await sendStaffAlert(db, p as unknown as import("../bots/staff").StaffAlert); },
   "pay.sweep": async (db) => { const { sweepPayments } = await import("../rpc/billing"); await sweepPayments(db); },
   "ai.settle": async (db) => { await settleAi(db); await lowBalanceAlerts(db); await purgeAiLogs(db); },
   "geo.billing": (db) => geoBilling(db),

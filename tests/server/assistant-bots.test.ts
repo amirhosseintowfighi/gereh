@@ -5,11 +5,11 @@ import { setAiUpstream, type Upstream } from "@/server/ai/upstream";
 import { botSecret, hookSecret, saveBot, splitText, toBaleMd, toHtml, toPlain, type BotKind } from "@/server/bots/api";
 import { handleUpdate, scrubSecrets, type TgUpdate } from "@/server/bots/chat";
 import { pollOnce, takeLease } from "@/server/bots/poll";
-import { assistantActions, assistantBotButtons, assistantBotChats, assistantThreads, kv, notifyChannels, serverCredentials, servers, teamMembers, users } from "@/server/db/schema";
+import { assistantActions, assistantBotButtons, assistantBotChats, assistantThreads, kv, notifyChannels, serverCredentials, servers, teamMembers, ticketMessages, tickets, users } from "@/server/db/schema";
 import { open } from "@/server/secrets";
 import { notify } from "@/server/util";
 import { drain } from "@/server/worker";
-import { asUser, call, db, fresh, jar } from "./helpers";
+import { asUser, call, db, fresh, jar, login } from "./helpers";
 import { outbox } from "@/server/messaging";
 
 /* ---------- the fake Telegram and Bale Bot APIs, behind a mocked undici fetch ---------- */
@@ -430,3 +430,76 @@ describe("assistant bots: transport and receiving", () => {
   });
 });
 
+
+describe("assistant bots: «حالت مدیریت» for staff", () => {
+  async function staffChat(chat: number, who = "admin@gereh.net") {
+    await login(who);
+    await link("telegram", chat);
+    const [l] = await (await db()).select().from(assistantBotChats).where(eq(assistantBotChats.chatId, String(chat)));
+    await call("assistant.botStaffMode", l.id, true);
+    api.calls.length = 0;
+  }
+  const alertsTo = (chat: number) => out(chat);
+
+  it("site events reach staff chats in management mode by role; a ticket is answered from the chat", async () => {
+    await staffChat(900);                        // owner
+    await staffChat(901, "shima@gereh.net");     // finance: no tickets
+    // a customer opens a ticket and writes in the live chat
+    await asUser();
+    const tid = await call<string>("tickets.create", { subject: "سرور بالا نمی‌آید", dept: "فنی", priority: "high", service: "", message: "از دیشب سرور پاسخ نمی‌دهد، لطفاً بررسی کنید." });
+    for (let i = 0; i < 4; i++) if (!(await drain(await db()))) break;
+    expect(alertsTo(900).some((t) => t.includes(tid) && t.includes("سرور بالا نمی‌آید"))).toBe(true);
+    expect(alertsTo(901).some((t) => t.includes(tid))).toBe(false);
+    expect(buttonsOf(900)).toEqual([{ text: "✍️ پاسخ", callback_data: "sr:t:" + tid }]);
+
+    // «✍️ پاسخ», then the next message is the reply
+    await tap("telegram", 900, "sr:t:" + tid);
+    expect(last(900)).toContain("پاسخ به تیکت");
+    await say("telegram", 900, "سلام، بررسی کردیم و سرور دوباره روشن است.");
+    expect(last(900)).toContain("ثبت شد");
+    const msgs = await (await db()).select().from(ticketMessages).where(eq(ticketMessages.ticketId, tid));
+    expect(msgs.at(-1)).toMatchObject({ from: "staff", text: "سلام، بررسی کردیم و سرور دوباره روشن است." });
+    const [t] = await (await db()).select().from(tickets).where(eq(tickets.id, tid));
+    expect(t.status).toBe("answered");
+    // disarmed: the next message goes to the assistant, not to the customer
+    await say("telegram", 900, "/cancel");
+    expect((await (await db()).select().from(ticketMessages).where(eq(ticketMessages.ticketId, tid))).length).toBe(msgs.length);
+  });
+
+  it("the reply button only works in a staff chat in management mode", async () => {
+    await asUser();
+    await link("telegram", 910);
+    const tid = await call<string>("tickets.create", { subject: "سؤال", dept: "فنی", priority: "low", service: "", message: "یک سؤال درباره سرور دارم لطفاً." });
+    await tap("telegram", 910, "sr:t:" + tid);
+    expect(answers().at(-1)).toContain("حالت مدیریت");
+    await say("telegram", 910, "این متن نباید به تیکت برود");
+    expect((await (await db()).select().from(ticketMessages).where(eq(ticketMessages.ticketId, tid))).every((m) => m.from === "user")).toBe(true);
+  });
+
+  it("a paid new order is told to staff; /tickets lists waiting tickets with reply buttons", async () => {
+    await staffChat(920);
+    await asUser();
+    const inv = await call<{ id: string }>("billing.checkout", [{ t: "hosting", plan: "h1", yearly: false }]);
+    await call("billing.pay", inv.id, "wallet");
+    for (let i = 0; i < 4; i++) if (!(await drain(await db()))) break;
+    expect(alertsTo(920).some((t) => t.includes("خرید جدید") && t.includes(inv.id))).toBe(true);
+    await login("admin@gereh.net");
+    api.calls.length = 0;
+    await say("telegram", 920, "/tickets");
+    expect(out(920)[0]).toMatch(/تیکت منتظر پاسخ|تیکت بی‌پاسخی نیست/);
+  });
+
+  it("a staff action proposed by the assistant is confirmed with a button in the chat", async () => {
+    await staffChat(930);
+    // the staff member's own wallet pays for the assistant's turns, as in the panel
+    await (await db()).update(users).set({ balance: 10_000_000 }).where(eq(users.email, "admin@gereh.net"));
+    const [t] = await (await db()).select().from(tickets).limit(1);
+    scripted([{ calls: [{ name: "reply_ticket", args: { ticket_id: t.id, text: "پاسخ از تلگرام" } }] }, { text: "انجام شد." }]);
+    await say("telegram", 930, "به تیکت " + t.id + " بنویس پاسخ از تلگرام");
+    const b = buttonsOf(930);
+    expect(b.map((x) => x.text)).toEqual(["تأیید ✅", "لغو ❌"]);
+    await tap("telegram", 930, b[0].callback_data);
+    const msgs = await (await db()).select().from(ticketMessages).where(eq(ticketMessages.ticketId, t.id));
+    expect(msgs.at(-1)).toMatchObject({ from: "staff", text: "پاسخ از تلگرام" });
+  });
+});

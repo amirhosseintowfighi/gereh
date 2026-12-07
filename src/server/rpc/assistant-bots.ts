@@ -46,10 +46,10 @@ export const assistantBotsRpc = {
   /** staff in their own account: the chat answers as the operator console (its dangerous tools stay panel-only) */
   "assistant.botStaffMode": method(z.tuple([id, z.boolean()]), async (ctx, [lid, on]) => {
     const a = needUser(ctx);
-    if (on && !(a.user.role === "admin" && a.uid === a.user.id)) fail("حالت کارمندی فقط برای کارمندان در حساب خودشان است.", 403);
+    if (on && !(a.user.role === "admin" && a.uid === a.user.id)) fail("حالت مدیریت فقط برای کارمندان در حساب خودشان است.", 403);
     const [l] = await ctx.db.update(assistantBotChats).set({ staffMode: on, threadId: null }).where(and(eq(assistantBotChats.id, lid), eq(assistantBotChats.userId, a.user.id), eq(assistantBotChats.accountId, a.uid))).returning();
     if (!l) fail("گفتگو پیدا نشد.", 404);
-    if (on) await logAudit(ctx.db, actor(ctx), "حالت کارمندی دستیار گره در " + BOT_NAME[l!.kind], l!.id, ctx.ip);
+    if (on) await logAudit(ctx.db, actor(ctx), "حالت مدیریت دستیار گره در " + BOT_NAME[l!.kind], l!.id, ctx.ip);
   }),
 
   /* ---------- staff: the bots ---------- */

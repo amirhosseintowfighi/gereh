@@ -96,6 +96,12 @@ integrations/           terraform-provider-gereh (Go)
   - editing milestones, posting progress reports the customer sees and is emailed, and issuing one-off invoices.
 - **Customer panel `/panel/devops`:** projects with milestones, monthly hours used, the next invoice date and progress reports. Retainer invoices are issued daily by the worker (`devops.billing`); each billing period is claimed atomically, so it is never billed twice.
 
+## Telegram and Bale bots
+
+Customers link a chat from the panel (one-time link, or the code sent by hand) and talk to «دستیار گره» there; the account's notifications arrive in the owner's chat. Bot tokens, mode (webhook or polling) and Telegram's outbound proxy are set in admin › تنظیمات › «پیامک و ایمیل»; saving applies them at once.
+
+**«حالت مدیریت» for staff.** A staff member links their own chat and switches it to management mode in the panel. The chat then receives the site's events for the areas their role may see (new purchases, deliveries and failed deliveries, new tickets and customer replies, live chats), answers a ticket or chat with «✍️ پاسخ» and the next message, and has /tickets, /chats, /orders and /stats. Anything else is asked of the staff assistant, whose actions are confirmed with a button and limited by the role exactly as in the panel; actions that need the resource's name typed stay in the panel. Code: `src/server/bots/staff.ts`.
+
 ## Content and support
 
 - **Knowledge base** (`src/content/kb.ts`): searchable, with TechArticle JSON-LD.

@@ -2,6 +2,7 @@
    ("<invoice>:<line>"), so a retried job never creates a second VPS, account or registration.
    A server order gets its `servers` row ("provisioning", no vpsid) before Virtualizor is called, so the
    customer always sees what they paid for; a failure is stored on the row and opens one staff ticket. */
+import { alertStaff } from "../bots/staff";
 import "server-only";
 import { loginUser, remoteAccess } from "@/lib/os-login";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
@@ -117,6 +118,7 @@ export async function provisionFailed(db: DB, serverId: string, e: unknown) {
   await addTask(db, s.id, "تحویل با تأخیر — تیم فنی در حال بررسی است", "failed", 100);
   await notify(db, s.userId, "server", "تحویل سرور " + s.name + " با تأخیر انجام می‌شود؛ تیم فنی در حال بررسی است");
   await notifyStaff(db, "تحویل سرور " + s.name + " ناموفق بود: " + text.slice(0, 140));
+  await alertStaff(db, { area: "services:view", text: "⚠️ **تحویل ناموفق:** سرور " + s.name + "\n" + text.slice(0, 300) + "\nاز دستیار بخواهید «سفارش‌های تحویل‌نشده» را نشان دهد یا تحویل را دوباره امتحان کند.", path: "/admin/orders" });
 }
 
 export async function provisionServer(db: DB, p: Payload) {
@@ -233,6 +235,7 @@ export async function waitForBuild(db: DB, p: { serverId: string; rootpass: stri
   await addTask(db, s.id, "سرور آماده شد");
   await logActivity(db, s.userId, "server", "سرور " + s.name + " آماده شد");
   await notify(db, s.userId, "server", "سرور " + s.name + " آماده است");
+  await alertStaff(db, { area: "services:view", text: "✅ **تحویل شد:** سرور " + s.name + (s.ip ? " (" + s.ip + ")" : ""), path: "/admin/services" });
   await sendCredentials(db, s, p.rootpass);
   await scrubRootpass(db, s.id);
 }
@@ -263,6 +266,7 @@ export async function provisionHosting(db: DB, p: Payload) {
   await db.insert(hosting).values({ id: hid, userId: u.id, domain, plan: plan.name, diskTotal: gb, bwTotal: 200, price: plan.price, server, username, expiresAt: addMonths(new Date(), sku.yearly ? 12 : 1), orderRef: ref(p) });
   await logActivity(db, u.id, "layers", "هاست " + domain + " فعال شد");
   await notify(db, u.id, "layers", "هاست " + domain + " آماده است");
+  await alertStaff(db, { area: "services:view", text: "✅ **تحویل شد:** هاست " + domain + " برای " + u.name, path: "/admin/services" });
   await enqueue(db, "notify.send", { userId: u.id, kind: "service", subject: "هاست " + domain + " آماده است", text: "هاست شما فعال شد.\n\nدامنه: " + domain + "\nنام کاربری cPanel: " + username + "\nرمز: " + password + "\nنام‌سرورها: ns1.gereh.net و ns2.gereh.net", secret: true });
 }
 
@@ -298,6 +302,7 @@ export async function provisionDomain(db: DB, p: Payload & { renew?: string; yea
   await (await providers()).dns.sync(db, did);
   await logActivity(db, p.userId, "globe", "دامنه " + name + " ثبت شد");
   await notify(db, p.userId, "globe", "دامنه " + name + " ثبت شد");
+  await alertStaff(db, { area: "services:view", text: "✅ **ثبت شد:** دامنه " + name, path: "/admin/domains" });
 }
 
 /** extra IPv4 needs a free address from the right subnet: handed to staff as a ticket */

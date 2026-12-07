@@ -24,6 +24,7 @@ import { open, seal } from "../secrets";
 import { AppError, logActivity } from "../util";
 import { answerCallback, botConf, BOT_NAME, editText, sendText, type BotConf, type BotKind, type Button } from "./api";
 import { claimCode, linkByChat, linkChat, liveAuth, revokeLink, type BotLink } from "./links";
+import { armed, armReply, disarm, isStaffChat, openChatsList, openTicketsList, sendArmedReply, STAFF_HELP } from "./staff";
 
 type Json = Record<string, unknown>;
 export type TgChat = { id: number | string; type?: string; username?: string; first_name?: string };
@@ -130,17 +131,19 @@ async function converse(db: DB, c: BotConf, link: BotLink, ctx: Ctx, run: TurnRu
 
 /** a proposal → a message with buttons, or (typed-name actions, staff tools) a refusal with the panel link */
 async function offerCard(db: DB, c: BotConf, link: BotLink, ctx: Ctx, card: ConfirmCard, staff: boolean) {
-  if (staff || typedAction(card)) {
+  // staff in management mode confirm in the chat too (the role gates each tool as in the panel); actions that need the
+  // resource's name typed stay in the panel for everyone
+  if (typedAction(card)) {
     await decide(ctx, card.token, null, "cancel").catch(() => {});
     const [a] = await db.select().from(assistantActions).where(eq(assistantActions.id, card.id));
     if (a) {
-      const note = "Not available in the messenger chat: this action needs the panel (" + (staff ? "staff tools" : "the resource name typed") + "). Nothing was done; the person got a panel link.";
+      const note = "Not available in the messenger chat: this action needs the panel (the resource name typed). Nothing was done; the person got a panel link.";
       const [m] = await db.select().from(assistantMessages).where(and(eq(assistantMessages.threadId, a.threadId), eq(assistantMessages.toolCallId, a.toolCallId), eq(assistantMessages.role, "tool")));
       if (m) await db.update(assistantMessages).set({ content: wrapResult(a.tool, { status: "refused_in_chat", note }), meta: { ...(m.meta as Json), status: "cancelled", summary: "فقط در پنل" } }).where(eq(assistantMessages.id, m.id));
     }
     await logActivity(db, link.accountId, "send", "دستیار گره در " + BOT_NAME[c.kind] + ": «" + card.title + "» به پنل ارجاع شد");
     await sendText(c, link.chatId, "⚠️ «" + card.title + "»" + (card.resource ? " (" + card.resource + ")" : "") + " از طریق پیام‌رسان قابل تأیید نیست" +
-      (staff ? "؛ اقدامات حساس کارمندی فقط در پنل مدیریت انجام می‌شوند:\n" + panel("/admin") : "؛ برای امنیت، این کار فقط در پنل و با نوشتن نام منبع انجام می‌شود:\n" + panelLinkFor(card)));
+      "؛ برای امنیت، این کار فقط در پنل و با نوشتن نام منبع انجام می‌شود:\n" + (staff ? panel("/admin") : panelLinkFor(card)));
     return;
   }
   const id = randomBytes(9).toString("base64url");
@@ -171,6 +174,18 @@ async function balance(db: DB, ctx: Ctx) {
   if (!teamAllows(a.teamRole, "billing.balance")) return "نقش شما در این حساب اجازه دیدن کیف پول را ندارد.";
   const [u] = await db.select({ balance: users.balance }).from(users).where(eq(users.id, a.uid));
   return "💰 موجودی کیف پول: **" + fa(u?.balance ?? 0) + " تومان**\nشارژ: " + panel(TOPUP);
+}
+
+/** «✍️ پاسخ» under a staff alert: arms the chat so the next message is the reply */
+async function onReplyButton(db: DB, c: BotConf, q: NonNullable<TgUpdate["callback_query"]>, chatId: string, type: "t" | "c", id: string) {
+  const msg = q.message;
+  if (!msg || (msg.chat.type && msg.chat.type !== "private") || String(q.from.id) !== chatId) return void (await answerCallback(c, q.id, "این دکمه معتبر نیست."));
+  const link = await linkByChat(db, c.kind, chatId);
+  const auth = link && (await liveAuth(db, link));
+  if (!link || !auth || !isStaffChat(link, { db, auth, ip: "", device: "" })) return void (await answerCallback(c, q.id, "این دکمه فقط در حالت مدیریت کار می‌کند."));
+  await armReply(db, c.kind, chatId, type, id);
+  await answerCallback(c, q.id, "پاسخ را بنویسید");
+  await sendText(c, chatId, "✍️ پاسخ به " + (type === "t" ? "تیکت **" + id + "**" : "گفتگوی آنلاین") + " را بنویسید؛ پیام بعدی‌تان برای مشتری فرستاده می‌شود. لغو: /cancel");
 }
 
 /* ---------- updates ---------- */
@@ -224,7 +239,28 @@ export async function handleUpdate(db: DB, kind: BotKind, u: TgUpdate): Promise<
   await db.update(assistantBotChats).set({ lastAt: new Date() }).where(eq(assistantBotChats.id, link.id));
   const ctx: Ctx = { db, auth, ip: "", device: BOT_NAME[kind] };
 
-  if (cmd === "/help" || cmd === "/start") return void (await sendText(c, chatId, helpLinked(auth.user.name)));
+  const staffChat = isStaffChat(link, ctx);
+  if (cmd === "/help" || cmd === "/start") return void (await sendText(c, chatId, helpLinked(auth.user.name) + (staffChat ? STAFF_HELP : "")));
+  if (staffChat) {
+    if (cmd === "/cancel") { await disarm(db, kind, chatId); return void (await sendText(c, chatId, "لغو شد؛ پیام بعدی‌تان برای دستیار است.")); }
+    if (cmd === "/tickets") return openTicketsList(db, kind, chatId, ctx);
+    if (cmd === "/chats") return openChatsList(db, kind, chatId, ctx);
+    // the rest is the staff assistant's job, with its tools and the role's limits
+    if (cmd === "/orders" || cmd === "/stats") {
+      const ask = cmd === "/orders" ? "سفارش‌های پرداخت‌شده‌ای که هنوز تحویل نشده‌اند را با وضعیت و علت فهرست کن." : "خلاصه فروش امروز و این ماه را بگو: تعداد و مبلغ پرداخت‌ها، مشتری‌های جدید و صورتحساب‌های باز.";
+      const key2 = kind + ":" + chatId;
+      if (busy.has(key2)) return void (await sendText(c, chatId, "هنوز در حال پاسخ به پیام قبلی هستم؛ کمی صبر کنید."));
+      busy.add(key2);
+      try { await converse(db, c, link, ctx, { message: ask }, await Reply.start(c, chatId)); } finally { busy.delete(key2); }
+      return;
+    }
+    const a = !cmd ? await armed(db, kind, chatId) : null;
+    if (a) {
+      await disarm(db, kind, chatId);
+      try { return void (await sendText(c, chatId, await sendArmedReply(ctx, a, text))); }
+      catch (e) { return void (await sendText(c, chatId, "❌ پاسخ فرستاده نشد: " + (e instanceof AppError ? e.message : "خطای سرور") + "\nدوباره «✍️ پاسخ» را بزنید.")); }
+    }
+  }
   if (cmd === "/new") {
     await db.update(assistantBotChats).set({ threadId: null }).where(eq(assistantBotChats.id, link.id));
     return void (await sendText(c, chatId, "🆕 گفتگوی جدید شروع شد؛ بفرمایید."));
@@ -257,6 +293,8 @@ export async function handleUpdate(db: DB, kind: BotKind, u: TgUpdate): Promise<
 async function onCallback(db: DB, c: BotConf, q: NonNullable<TgUpdate["callback_query"]>) {
   const msg = q.message;
   const chatId = msg ? String(msg.chat.id) : "";
+  const sr = /^sr:([tc]):([\w-]{1,40})$/.exec(q.data ?? "");
+  if (sr) return onReplyButton(db, c, q, chatId, sr[1] as "t" | "c", sr[2]);
   const m = /^(ok|no):([\w-]{8,24})$/.exec(q.data ?? "");
   const reject = async (why: string) => { await answerCallback(c, q.id, why); };
   if (!msg || !m || (msg.chat.type && msg.chat.type !== "private") || String(q.from.id) !== chatId) return reject("این دکمه معتبر نیست.");
