@@ -1,4 +1,5 @@
 import "server-only";
+import { alertStaff } from "../bots/staff";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { priceSku, type CatalogView, type Plan, type Sku } from "@/lib/catalog";
@@ -57,6 +58,11 @@ export async function settleInvoice(tx: Tx, invoiceId: string, method: string, o
   await tx.insert(transactions).values({ id: rid("TX"), userId: inv!.userId, type: "payment", amount: -gross, method, desc: "پرداخت " + invoiceId });
   await logActivity(tx, inv!.userId, "circle-check", "پرداخت صورتحساب " + invoiceId);
   await fulfil(tx, inv!.userId, invoiceId, (inv!.fulfil || []) as FulfilItem[]);
+  // a new purchase (not a renewal) is told to staff chats in management mode
+  if (((inv!.fulfil || []) as FulfilItem[]).some((f) => f.type === "order")) {
+    const [buyer] = await tx.select({ name: users.name }).from(users).where(eq(users.id, inv!.userId));
+    await alertStaff(tx, { area: "services:view", text: "🛒 **خرید جدید** — " + (buyer?.name ?? inv!.userId) + "\n" + items.map((i) => "• " + i.desc).join("\n") + "\nمبلغ: " + gross.toLocaleString("fa-IR") + " تومان · " + invoiceId + " · " + method, path: "/admin/orders" });
+  }
   await payCommission(tx, inv!.userId, invoiceId, items.reduce((s, i) => s + i.amount, 0));
   await enqueue(tx, "notify.send", { userId: inv!.userId, kind: "billing", subject: "پرداخت " + invoiceId, text: "پرداخت صورتحساب " + invoiceId + " به مبلغ " + gross.toLocaleString("fa-IR") + " تومان ثبت شد." });
 }

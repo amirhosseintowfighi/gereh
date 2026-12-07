@@ -1,4 +1,5 @@
 import "server-only";
+import { alertStaff } from "../bots/staff";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { EMAIL_RE } from "@/lib/format";
@@ -29,6 +30,7 @@ export const supportRpc = {
     await ctx.db.insert(tickets).values({ id, userId: a.uid, subject, dept: t.dept, priority: t.priority, service: t.service, status: "open" });
     await ctx.db.insert(ticketMessages).values({ ticketId: id, from: "user", name: me?.name || "کاربر", text: message });
     await enqueue(ctx.db, "tickets.sla", { ticketId: id, kind: "auto-reply" });
+    await alertStaff(ctx.db, { area: "tickets:view", text: "🎫 **تیکت جدید " + id + "** — " + subject + "\n👤 " + (me?.name || "کاربر") + " · " + t.dept + " · اولویت " + ({ low: "کم", normal: "عادی", high: "بالا" }[t.priority]) + "\n\n" + (message.length > 600 ? message.slice(0, 600) + "…" : message), reply: { type: "t", id }, path: "/admin/tickets/" + id });
     // «پشتیبانی AI»: the job decides (mode, filters, budget) whether to draft or answer
     await enqueue(ctx.db, "support.ai", { ticketId: id });
     return id;
@@ -56,7 +58,10 @@ export const supportRpc = {
       await logAudit(ctx.db, actor(ctx), "پاسخ به تیکت", t!.id, ctx.ip);
       // a human answered: a pending AI draft is out of date (sending a draft marks its own run "sent" right after)
       await ctx.db.update(supportAiRuns).set({ status: "superseded", decidedBy: a.user.name, decidedAt: new Date() }).where(and(eq(supportAiRuns.ticketId, t!.id), eq(supportAiRuns.status, "draft")));
-    } else await enqueue(ctx.db, "support.ai", { ticketId: t!.id });
+    } else {
+      await enqueue(ctx.db, "support.ai", { ticketId: t!.id });
+      await alertStaff(ctx.db, { area: "tickets:view", text: "💬 **پاسخ مشتری در " + t!.id + "** — " + t!.subject + "\n👤 " + (author?.name || "کاربر") + "\n\n" + (text.length > 600 ? text.slice(0, 600) + "…" : text), reply: { type: "t", id: t!.id }, path: "/admin/tickets/" + t!.id });
+    }
   }),
 
   "tickets.update": method(z.tuple([z.string().max(20), z.object({ status: z.enum(STATUSES).optional(), priority: z.enum(PRIOS).optional(), dept: z.enum(DEPTS).optional(), assignee: z.string().max(80).optional() })]), async (ctx, [tid, patch]) => {

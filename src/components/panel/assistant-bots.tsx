@@ -63,10 +63,10 @@ export function BotLinks({ compact = false }: { compact?: boolean }) {
           {chats.map((c) => (
             <li key={c.id} className="p-3 flex flex-wrap items-center gap-3">
               <div className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2"><Badge tone="blue">{BOT_LABEL[c.kind]}</Badge><b className="text-sm truncate">{c.label || "گفتگو"}</b>{c.notify && <Badge tone="gray">اعلان‌ها</Badge>}{c.staffMode && <Badge tone="violet">کارمندی</Badge>}</span>
+                <span className="flex flex-wrap items-center gap-2"><Badge tone="blue">{BOT_LABEL[c.kind]}</Badge><b className="text-sm truncate">{c.label || "گفتگو"}</b>{c.notify && <Badge tone="gray">اعلان‌ها</Badge>}{c.staffMode && <Badge tone="violet">حالت مدیریت</Badge>}</span>
                 <span className="block text-[11px] text-white/45 mt-1">اتصال: {c.created}{c.last ? " — آخرین پیام: " + c.last : ""}</span>
               </div>
-              {staff && <label className="flex items-center gap-2 text-[11px] text-white/60">حالت کارمندی<Switch on={c.staffMode} label={"حالت کارمندی " + c.label} onChange={async (v) => { await api.assistantBots.staffMode(c.id, v); load(); }} /></label>}
+              {staff && <label className="flex items-center gap-2 text-[11px] text-white/60" title="رویدادهای سایت (خرید، تحویل، تیکت، گفتگوی آنلاین) به این گفتگو می‌آید، از همان‌جا به تیکت و گفتگو پاسخ می‌دهید و دستیار با ابزارهای مدیریت و در حد نقش شما کار می‌کند.">حالت مدیریت<Switch on={c.staffMode} label={"حالت مدیریت " + c.label} onChange={async (v) => { await api.assistantBots.staffMode(c.id, v); load(); }} /></label>}
               <button type="button" className={BTN_G + BTN_SM} onClick={async () => { if (await confirm("اتصال این گفتگوی " + BOT_LABEL[c.kind] + " قطع شود؟", { danger: true, ok: "قطع اتصال" })) { await api.assistantBots.unlink(c.id); notify("اتصال قطع شد", "send"); load(); } }}><Icon name="x" size={14} />قطع اتصال</button>
             </li>
           ))}

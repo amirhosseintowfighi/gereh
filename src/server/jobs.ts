@@ -12,7 +12,7 @@ export type JobType =
   | "billing.renewals" | "billing.hourly" | "billing.overdue" | "billing.reminders"
   | "usage.collect" | "usage.alerts" | "virt.reconcile" | "virt.sync" | "virt.power" | "virt.relayout" | "tickets.sla" | "notify.send" | "devops.billing"
   | "paas.build" | "paas.poll" | "paas.job" | "wp.import" | "notify.channel" | "paas.scan" | "paas.verify" | "paas.db" | "paas.backup" | "paas.billing" | "paas.collect" | "paas.daily" | "paas.tools" | "paas.toolsDaily" | "paas.diskBackup"
-  | "inquiry.settle" | "pay.sweep" | "geo.billing" | "geo.health" | "geo.ns" | "ai.settle"
+  | "inquiry.settle" | "pay.sweep" | "bot.staff" | "geo.billing" | "geo.health" | "geo.ns" | "ai.settle"
   | "dbaas.init" | "dbaas.import" | "dbaas.expire"
   | "storage.billing" | "storage.collect"
   | "mail.deliver" | "mail.billing" | "mail.dns" | "mail.daily"

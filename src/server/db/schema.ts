@@ -2174,7 +2174,7 @@ export const assistantBotChats = pgTable("assistant_bot_chats", {
   accountId: text("account_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   label: text("label").notNull().default(""),
   threadId: text("thread_id").references(() => assistantThreads.id, { onDelete: "set null" }),
-  /** staff in their own account who switched the chat to the operator console (dangerous staff tools stay refused) */
+  /** staff in their own account who switched the chat to «حالت مدیریت»: site alerts, replies, the staff assistant (src/server/bots/staff.ts) */
   staffMode: boolean("staff_mode").notNull().default(false),
   notifyChannelId: text("notify_channel_id").references(() => notifyChannels.id, { onDelete: "set null" }),
   credMark: text("cred_mark").notNull().default(""),
