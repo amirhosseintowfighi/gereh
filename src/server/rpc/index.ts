@@ -12,6 +12,7 @@ import { watchRpc } from "./watch";
 import { authRpc } from "./auth";
 import { billingRpc } from "./billing";
 import { blogRpc } from "./blog";
+import { campaignsRpc } from "./campaigns";
 import { builderRpc } from "./builder";
 import { chatRpc } from "./chat";
 import { devopsRpc } from "./devops";
@@ -47,7 +48,7 @@ import { vpsPanelRpc } from "./vps-panel";
 import { walletRpc } from "./wallet";
 
 /** every callable method, keyed "group.name" exactly like the client's api.group.name */
-const all: Record<string, Method> = { ...authRpc, ...serversRpc, ...servicesRpc, ...domainsRpc, ...billingRpc, ...supportRpc, ...accountRpc, ...adminRpc, ...teamRpc, ...chatRpc, ...blogRpc, ...devopsRpc, ...paasRpc, ...dbaasRpc, ...paasRuntimeRpc, ...paasEgressRpc, ...paasToolsRpc, ...paasStackRpc, ...inquiryMethods, ...geoMethods, ...aiMethods, ...aiPlusMethods, ...aiOptRpc, ...wordpressRpc, ...notifyRpc, ...storageRpc, ...mailRpc, ...vpsRpc, ...vpsPanelRpc, ...walletRpc, ...provisioningRpc, ...builderRpc, ...adminDetailRpc, ...assistantRpc, ...assistantBotsRpc, ...explainRpc, ...supportAiRpc, ...advisorRpc, ...monitorRpc, ...watchRpc, ...dbqueryRpc, ...realDataRpc };
+const all: Record<string, Method> = { ...authRpc, ...serversRpc, ...servicesRpc, ...domainsRpc, ...billingRpc, ...supportRpc, ...accountRpc, ...adminRpc, ...teamRpc, ...chatRpc, ...blogRpc, ...devopsRpc, ...paasRpc, ...dbaasRpc, ...paasRuntimeRpc, ...paasEgressRpc, ...paasToolsRpc, ...paasStackRpc, ...inquiryMethods, ...geoMethods, ...aiMethods, ...aiPlusMethods, ...aiOptRpc, ...wordpressRpc, ...notifyRpc, ...storageRpc, ...mailRpc, ...vpsRpc, ...vpsPanelRpc, ...walletRpc, ...provisioningRpc, ...builderRpc, ...adminDetailRpc, ...assistantRpc, ...assistantBotsRpc, ...explainRpc, ...supportAiRpc, ...advisorRpc, ...monitorRpc, ...watchRpc, ...dbqueryRpc, ...realDataRpc, ...campaignsRpc };
 
 /* A service the owner switched off (admin › تنظیمات › «سرویس‌های قابل فروش») takes nothing new from customers, by
    whatever door the call comes in: the panel, the REST API, MCP, the assistant or the builder. Staff are not stopped.
