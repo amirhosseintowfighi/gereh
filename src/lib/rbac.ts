@@ -56,7 +56,7 @@ export const ALL_PERMS: Perm[] = [...AREAS.flatMap((a) => [`${a}:view`, `${a}:ma
 
 export const AREA_LABEL: Record<Area, string> = {
   users: "کاربران", services: "سرویس‌ها و سرورها", billing: "مالی و صورتحساب", tickets: "تیکت و گفتگو", products: "محصولات و قیمت", coupons: "کد تخفیف",
-  announcements: "اطلاعیه‌ها", infra: "زیرساخت و وضعیت", virtualizor: "Virtualizor", settings: "تنظیمات سیستم", staff: "مدیران", reports: "گزارش‌ها",
+  announcements: "اطلاعیه‌ها و کمپین‌ها", infra: "زیرساخت و وضعیت", virtualizor: "Virtualizor", settings: "تنظیمات سیستم", staff: "مدیران", reports: "گزارش‌ها",
   content: "بلاگ", devops: "دواپس", inquiry: "API استعلام", geo: "Geo DNS", ai: "API هوش مصنوعی", mail: "سرویس ایمیل", audit: "گزارش ممیزی",
 };
 export const SPECIAL_LABEL: Record<(typeof SPECIAL)[number], string> = {
@@ -91,6 +91,7 @@ export const PAGE_PERM: Record<string, Perm | Perm[]> = {
   "/admin/vps-billing": "products:view",
   "/admin/coupons": "coupons:view",
   "/admin/announcements": "announcements:view",
+  "/admin/campaigns": "announcements:view",
   "/admin/blog": "content:view",
   "/admin/audit": "audit:view",
   "/admin/settings": ["settings:view", "billing:manage", "staff:manage"],

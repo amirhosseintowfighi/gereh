@@ -96,6 +96,17 @@ integrations/           terraform-provider-gereh (Go)
   - editing milestones, posting progress reports the customer sees and is emailed, and issuing one-off invoices.
 - **Customer panel `/panel/devops`:** projects with milestones, monthly hours used, the next invoice date and progress reports. Retainer invoices are issued daily by the worker (`devops.billing`); each billing period is claimed atomically, so it is never billed twice.
 
+## Campaigns and customer messages
+
+Admin › «کمپین‌ها و پیام‌ها» (`/admin/campaigns`, permission area `announcements`: owner and sales):
+
+- **Audiences:** all customers, with or without an active service, new or old (by days since sign-up), services ending within N days, suspended or expired services, low wallet balance, unpaid invoices, buyers, never bought, no purchase in N days, holders of one service type, or a pasted list. Staff and suspended accounts are never included. The composer counts the group live, per channel, and how many switched that channel off.
+- **Channels:** panel notification, email, SMS (Kavenegar) and Telegram/Bale. News and offers follow the customer's «اخبار و پیشنهادها» switches and every such email has an unsubscribe link (`/unsub/<token>`); alerts follow «سرویس‌ها». Placeholders: `{name}`, `{balance}`, `{code}`, `{discount}`, `{link}`.
+- **Sending:** test to yourself, send now or schedule (Jalali date and Tehran time), cancel. The worker sends in batches of 100 (`campaign.send`); one `campaign_recipients` row per customer is written first, so a retried batch never messages anyone twice.
+- **Discounts and links:** a campaign can make its own coupon. Its tracked link `/c/<slug>` (each recipient gets `?r=<token>`) counts clicks and unique visitors, remembers the campaign for 30 days and fills the code into the cart. Sign-ups and orders from that browser, or with the campaign's code, are tagged with the campaign (`users.campaign_id`, `invoices.campaign_id`). A «فقط لینک ردیابی» campaign is a link alone, for Instagram, ads or partners.
+- **Results:** clicks, recipients who clicked, sign-ups, orders, direct revenue (tagged orders, net of VAT), influenced revenue (recipients' purchases within the attribution window, 7 days by default), coupon uses, daily clicks and revenue.
+- **Automatic alerts** (job `campaign.alerts`, hourly; off until switched on): a service (monthly server, hosting, domain, Geo DNS) ending in N days, each step once; and a wallet below a set amount for customers with an active service, once until it is topped up again.
+
 ## Telegram and Bale bots
 
 Customers link a chat from the panel (one-time link, or the code sent by hand) and talk to «دستیار گره» there; the account's notifications arrive in the owner's chat. Bot tokens, mode (webhook or polling) and Telegram's outbound proxy are set in admin › تنظیمات › «پیامک و ایمیل»; saving applies them at once.

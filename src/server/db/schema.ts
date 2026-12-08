@@ -28,6 +28,8 @@ export const users = pgTable("users", {
   /** pay renewal invoices from the wallet automatically */
   autoPay: boolean("auto_pay").notNull().default(true),
   virtUid: integer("virt_uid"),
+  /** the campaign whose link brought the person to sign up (campaigns.ts) */
+  campaignId: text("campaign_id"),
   createdAt: created(),
 }, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`), uniqueIndex("users_ref_uq").on(t.referralCode), index("users_phone_ix").on(t.phone)]);
 
@@ -166,6 +168,8 @@ export const invoices = pgTable("invoices", {
   taxRate: integer("tax_rate").notNull().default(10),
   /** payer's legal details for an official (رسمی) invoice */
   official: jsonb("official").$type<{ name: string; nationalId: string; economicCode: string; address: string; postalCode: string } | null>(),
+  /** the campaign the order came from: its link (cookie) or its discount code */
+  campaignId: text("campaign_id"),
   createdAt: created(), dueAt: ts("due_at").notNull(), paidAt: ts("paid_at"),
 }, (t) => [index("invoices_user_ix").on(t.userId)]);
 
@@ -2384,3 +2388,52 @@ export const watchPings = pgTable("watch_pings", {
   code: integer("code").notNull().default(0),
   at: ts("at").notNull().defaultNow(),
 }, (t) => [index("watch_pings_plan_ix").on(t.planId, t.at)]);
+
+/* ---------- campaigns: messages to groups of customers, discount offers and tracked links (src/server/campaigns.ts) ---------- */
+export type CampaignAudience = { segment: string; days?: number; amount?: number; service?: string; users?: string[] };
+export type CampaignStats = { recipients: number; inapp: number; email: number; sms: number; bot: number; failed: number; optedOut: number };
+export const campaigns = pgTable("campaigns", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** news: خبر و اطلاعیه · offer: تخفیف و پیشنهاد · alert: هشدار سرویس یا مالی · link: فقط لینک ردیابی */
+  kind: text("kind", { enum: ["news", "offer", "alert", "link"] }).notNull(),
+  status: text("status", { enum: ["draft", "scheduled", "sending", "sent", "cancelled"] }).notNull().default("draft"),
+  audience: jsonb("audience").$type<CampaignAudience>().notNull().default({ segment: "all" }),
+  /** inapp, email, sms, bot */
+  channels: jsonb("channels").$type<string[]>().notNull().default([]),
+  subject: text("subject").notNull().default(""),
+  body: text("body").notNull().default(""),
+  smsText: text("sms_text").notNull().default(""),
+  /** the tracked link /c/<slug> → target (a path on the site) */
+  slug: text("slug"),
+  target: text("target").notNull().default("/"),
+  couponId: text("coupon_id"),
+  /** a recipient's purchases within this many days of the message count as influenced by it */
+  attributionDays: integer("attribution_days").notNull().default(7),
+  stats: jsonb("stats").$type<CampaignStats>().notNull().default({ recipients: 0, inapp: 0, email: 0, sms: 0, bot: 0, failed: 0, optedOut: 0 }),
+  /** the last user id sent to (batches resume after it) */
+  cursor: text("cursor").notNull().default(""),
+  scheduledAt: ts("scheduled_at"), startedAt: ts("started_at"), finishedAt: ts("finished_at"),
+  createdBy: text("created_by").notNull().default(""),
+  createdAt: created(),
+}, (t) => [uniqueIndex("campaigns_slug_uq").on(t.slug), index("campaigns_created_ix").on(t.createdAt)]);
+
+export const campaignRecipients = pgTable("campaign_recipients", {
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** in the person's links (/c/<slug>?r=…) and the unsubscribe link (/unsub/…) */
+  token: text("token").notNull(),
+  channels: jsonb("channels").$type<string[]>().notNull().default([]),
+  error: text("error").notNull().default(""),
+  sentAt: ts("sent_at").notNull().defaultNow(),
+  clickedAt: ts("clicked_at"),
+}, (t) => [uniqueIndex("campaign_rcpt_uq").on(t.campaignId, t.userId), uniqueIndex("campaign_rcpt_token_uq").on(t.token), index("campaign_rcpt_user_ix").on(t.userId)]);
+
+export const campaignClicks = pgTable("campaign_clicks", {
+  id: serial("id").primaryKey(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  /** sha256 of a per-browser cookie id: unique visitors without storing who they are */
+  visitor: text("visitor").notNull(),
+  userId: text("user_id"),
+  at: ts("at").notNull().defaultNow(),
+}, (t) => [index("campaign_clicks_ix").on(t.campaignId, t.at)]);

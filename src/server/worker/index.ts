@@ -11,6 +11,7 @@ import { hourly, overdue, reminders, renewals } from "./billing";
 import { collectUsage, notifySend, purgeOld, reconcile, ticketSla, usageAlerts } from "./ops";
 import { settleAi } from "../ai/service";
 import { lowBalanceAlerts, purgeAiLogs } from "../ai/reports";
+import { autoAlerts, sendBatch } from "../campaigns";
 import { settleInquiry } from "../inquiry/service";
 import { geoBilling, geoHealth, geoNsCheck } from "./geo";
 import { devopsBilling } from "../rpc/devops";
@@ -84,6 +85,8 @@ const handlers: Record<JobType, Handler> = {
   "mail.dns": (db, p) => mailDns(db, p as never),
   "mail.daily": (db) => mailDaily(db),
   "domains.alerts": (db) => domainAlertsJob(db),
+  "campaign.send": (db, p) => sendBatch(db, String(p.id), Number(p.at) || undefined),
+  "campaign.alerts": async (db) => { await autoAlerts(db); },
   "vps.billing": (db) => vpsBilling(db),
   "vps.snapshots": (db) => vpsSnapshots(db),
   "builder.watch": (db, p) => builderWatch(db, p as never),
@@ -110,7 +113,7 @@ export const SCHEDULE: [JobType, number][] = [
   ["dbaas.expire", 5],
   ["storage.billing", 60], ["storage.collect", 60],
   ["mail.billing", 60], ["mail.dns", 60], ["mail.daily", 24 * 60],
-  ["domains.alerts", 60],
+  ["domains.alerts", 60], ["campaign.alerts", 60],
   ["vps.billing", 60], ["vps.snapshots", 15],
   ["builder.maintain", 5],
   ["advisor.weekly", 7 * 24 * 60],

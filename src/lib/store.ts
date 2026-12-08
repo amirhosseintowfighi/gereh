@@ -16,6 +16,7 @@ import type { EgressMode } from "./paas-egress";
 import type { RuntimeConfig } from "./paas-runtime";
 import { noteRpcError } from "./rpc-errors";
 import type { AiKind } from "./ai";
+import type { AudiencePreview, AutoAlerts, CampaignResult, CampaignView } from "./campaigns";
 import type { AssistantMessageView, AssistantThreadView } from "./assistant";
 import type { BotAdminView, BotChatView, BotKind, BotLinkView, BotTestResult } from "./assistant-bots";
 import type { SupportAiMetrics, SupportAiRunView, SupportAiSettings } from "./support-ai";
@@ -652,6 +653,20 @@ export const api = {
     reply: (id: string, text: string) => rpc("chat.reply", id, text),
     read: (id: string) => rpc("chat.read", id),
     close: (id: string) => rpc("chat.close", id),
+  },
+  campaigns: {
+    list: () => rpc<CampaignView[]>("campaigns.list"),
+    preview: (audience: CampaignView["audience"], kind: string) => rpc<AudiencePreview>("campaigns.preview", audience, kind),
+    save: (d: Record<string, unknown>) => rpc<string>("campaigns.save", d),
+    send: (id: string, at: { date: string; time: string } | null) => rpc<{ total: number }>("campaigns.send", id, at),
+    cancel: (id: string) => rpc<void>("campaigns.cancel", id),
+    remove: (id: string) => rpc<void>("campaigns.delete", id),
+    duplicate: (id: string) => rpc<string>("campaigns.duplicate", id),
+    test: (id: string) => rpc<string[]>("campaigns.test", id),
+    result: (id: string) => rpc<CampaignResult>("campaigns.result", id),
+    recipients: (id: string, f: "all" | "clicked" | "failed") => rpc<{ userId: string; name: string; contact: string; channels: string[]; error: string; sentAt: string; clickedAt: string }[]>("campaigns.recipients", id, f),
+    autoAlerts: () => rpc<AutoAlerts>("campaigns.autoAlerts"),
+    saveAutoAlerts: (v: AutoAlerts) => rpc<AutoAlerts>("campaigns.saveAutoAlerts", v),
   },
   admin: {
     updateUser: (id: string, patch: { status?: string; kyc?: string }, reason?: string) => rpc<{ changed: boolean }>("admin.updateUser", id, patch, ...(reason ? [reason] : [])),

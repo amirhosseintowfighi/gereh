@@ -1,4 +1,5 @@
 import "server-only";
+import { cookieCampaign } from "../campaigns";
 import { and, eq, gt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
@@ -152,7 +153,7 @@ export const authRpc = {
       const [r] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.referralCode, d.ref.trim().toUpperCase())).limit(1);
       referredBy = r?.id ?? null;
     }
-    const [user] = await ctx.db.insert(users).values({ id: rid("u"), name, email, phone, passwordHash: await hashPassword(d.password), referralCode: refCode(), referredBy,
+    const [user] = await ctx.db.insert(users).values({ id: rid("u"), name, email, phone, passwordHash: await hashPassword(d.password), referralCode: refCode(), referredBy, campaignId: await cookieCampaign(ctx.db),
       notifPrefs: { billing_email: true, billing_sms: true, service_email: true, service_sms: true, security_email: true, security_sms: true, news_email: false } }).returning();
     await sendEmail(email, "به گره خوش آمدید", "سلام " + name + "،\nحساب شما در گره ساخته شد. برای خرید سرویس وارد پنل شوید: https://gereh.net/panel");
     return startSession(ctx, user, "ثبت‌نام");
