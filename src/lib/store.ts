@@ -31,7 +31,7 @@ export type DB = ClientDB;
 export const EMPTY_DB: ClientDB = {
   users: [], servers: [], hosting: [], domains: [], invoices: [], transactions: [], tickets: [], sshKeys: [], apiTokens: [], sessions: [],
   notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
-  settings: { siteName: "گره", supportEmail: "", supportPhone: "", registration: true, maintenance: false, tax: 10, gateways: {}, smsProvider: "", smsKeySet: false, smtpHost: "", smtpPort: 587, affiliateRate: 10, payGateway: "",
+  settings: { siteName: "گره", supportEmail: "", supportPhone: "", registration: true, maintenance: false, tax: 10, gateways: {}, smsProvider: "", smsKeySet: false, otpyKeySet: false, smtpHost: "", smtpPort: 587, affiliateRate: 10, payGateway: "",
     legalName: "", sellerNationalId: "", sellerEconomicCode: "", sellerAddress: "", sellerPostalCode: "", paasDomain: "gereh.dev",
     services: Object.fromEntries(SERVICES.map((x) => [x.id, true])) as Record<ServiceId, boolean> },
   plans: { cloud: VPS.cloud, metal: VPS.metal, hosting: HOSTING.linux.concat(HOSTING.wordpress) },
@@ -150,7 +150,8 @@ export type Quote = { code: string; type: "percent" | "fixed"; value: number; di
 export const api = {
   auth: {
     login: (id: string, password: string, code?: string) => rpc<Session>("auth.login", id, password, ...(code ? [code] : [])),
-    sendOtp: (phone: string) => rpc<boolean>("auth.sendOtp", phone),
+    /** retryIn: seconds before «ارسال دوباره» (the SMS service may ask for longer) */
+    sendOtp: (phone: string) => rpc<{ retryIn: number; notice?: string }>("auth.sendOtp", phone),
     verifyOtp: (phone: string, code: string, tfa?: string) => rpc<Session>("auth.verifyOtp", phone, code, tfa),
     register: (d: { name: string; email: string; phone: string; password: string; ref?: string }) => rpc<Session>("auth.register", d),
     forgot: (email: string) => rpc<boolean>("auth.forgot", email),
@@ -677,6 +678,7 @@ export const api = {
     toggleTemplate: (osid: number) => rpc("admin.toggleTemplate", osid),
     saveVirt: (patch: Record<string, string | number | boolean>) => rpc("admin.saveVirt", patch),
     saveSettings: (patch: Partial<ClientDB["settings"]> & { smsKey?: string }) => rpc("admin.saveSettings", patch),
+    otpyCheck: () => rpc<{ ok: true; usage: { free_used_today: number; free_quota_today: number; paid_today: number; daily_limit: number | null } } | { ok: false; error: string }>("admin.otpyCheck"),
     payGateways: () => rpc<PayGatewayView[]>("admin.payGateways"),
     setPayGateway: (id: PayGatewayView["id"], p: { secret?: string; sandbox?: boolean }) => rpc<PayGatewayView[]>("admin.setPayGateway", id, p),
     addStaff: (s: { name: string; email: string; role: string }) => rpc<string>("admin.addStaff", s),

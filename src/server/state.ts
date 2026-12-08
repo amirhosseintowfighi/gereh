@@ -34,13 +34,15 @@ export const staffLabel = roleLabel;
 
 export async function getSettings(db: DB): Promise<Settings> {
   const [row] = await db.select().from(t.kv).where(eq(t.kv.key, "settings"));
-  const stored = { ...((row?.value as Partial<Settings> & { smsKeyEnc?: string }) || {}) };
+  const stored = { ...((row?.value as Partial<Settings> & { smsKeyEnc?: string; otpyKeyEnc?: string }) || {}) };
   // the old default apps domain was written back on every settings save; it never went live
   if (stored.paasDomain === "gereh.app") delete stored.paasDomain;
-  const { smsKeyEnc: _secret, payGateway: _derived, demo: _mode, ...v } = { ...DEFAULT_SETTINGS, ...stored } as typeof DEFAULT_SETTINGS & Partial<Settings> & { smsKeyEnc?: string };
+  const { smsKeyEnc: _secret, otpyKeyEnc: _otpy, payGateway: _derived, demo: _mode, ...v } = { ...DEFAULT_SETTINGS, ...stored } as typeof DEFAULT_SETTINGS & Partial<Settings> & { smsKeyEnc?: string; otpyKeyEnc?: string };
   // services switched off for sale; a service missing from the stored map is on
   const services = Object.fromEntries(SERVICES.map((s) => [s.id, (stored.services ?? {})[s.id] !== false])) as Record<ServiceId, boolean>;
-  return { ...v, services, payGateway: gatewaysFor(v, await loadPayCreds(db))[0]?.label ?? "", demo: demoMode() };
+  // whether an OTPy key is in force (saved here or OTPY_API_KEY); never the key itself
+  const otpyKeySet = !!stored.otpyKeyEnc || !!(process.env.OTPY_API_KEY || "").trim();
+  return { ...v, services, otpyKeySet, payGateway: gatewaysFor(v, await loadPayCreds(db))[0]?.label ?? "", demo: demoMode() };
 }
 /** the stored (encrypted) SMS API key, server-side only */
 export async function getSmsKeySealed(db: DB): Promise<string | null> {

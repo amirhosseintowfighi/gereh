@@ -87,12 +87,12 @@ export function AuthForm() {
         {mode === "otp" && (otpStep === 0 ? <>
           <Field label="شماره موبایل" hint="کد یک‌بارمصرف پیامک می‌شود."><input name="tel" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} dir="ltr" inputMode="tel" className={INPUT + " text-start h-12 tabular"} placeholder="09121234567" /></Field>
           {errorLine}
-          <AsyncButton onClick={wrap(async () => { await api.auth.sendOtp(phone); setOtpStep(1); setTimer(90); setCode(""); })} className={BTN_P + " w-full h-12"}><Icon name="smartphone" size={17} /> دریافت کد</AsyncButton>
+          <AsyncButton onClick={wrap(async () => { const r = await api.auth.sendOtp(phone); setOtpStep(1); setTimer(r?.retryIn ?? 90); setCode(""); if (r?.notice) notify(r.notice, "clock"); })} className={BTN_P + " w-full h-12"}><Icon name="smartphone" size={17} /> دریافت کد</AsyncButton>
         </> : <>
           <p className="text-sm text-white/60 text-center">کد ارسال‌شده به <span className="ltr tabular text-white">{phone}</span> را وارد کنید.</p>
           <OtpInput value={code} onChange={setCode} label="کد پیامکی" />
           <div className="text-center text-xs text-white/55" aria-live="polite">{timer > 0 ? "ارسال دوباره تا " + fa(timer) + " ثانیه دیگر" : (
-            <AsyncButton className="text-white/80 hover:text-white" onClick={wrap(async () => { await api.auth.sendOtp(phone); setTimer(90); notify("کد دوباره ارسال شد", "smartphone"); })}>ارسال دوباره کد</AsyncButton>
+            <AsyncButton className="text-white/80 hover:text-white" onClick={wrap(async () => { const r = await api.auth.sendOtp(phone); setTimer(r?.retryIn ?? 90); notify(r?.notice ?? "کد دوباره ارسال شد", r?.notice ? "clock" : "smartphone"); })}>ارسال دوباره کد</AsyncButton>
           )}</div>
           {errorLine}
           {tfa !== null && (

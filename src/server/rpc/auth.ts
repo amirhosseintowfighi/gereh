@@ -10,7 +10,9 @@ import { otpCodes, sessions, users } from "../db/schema";
 import { sendEmail, sendOtpSms } from "../messaging";
 import { hashPassword, verifyPassword } from "../password";
 import { getSettings } from "../state";
-import { fail, logActivity, logAudit, randomSecret, rid } from "../util";
+import { fail, logActivity, logAudit, notify, randomSecret, rid, sha256 } from "../util";
+import { otpyActive, OtpyError, otpyProblem, otpySend, otpyVerify } from "../sms/otpy";
+import type { DB } from "../db/client";
 
 const str = (max = 200) => z.string().max(max);
 const refCode = () => randomSecret(8, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
@@ -24,6 +26,34 @@ async function startSession(ctx: Ctx, user: typeof users.$inferSelect, how: stri
   await createSession(ctx.db, user.id, { ip: ctx.ip, device: ctx.device });
   await logActivity(ctx.db, user.id, "lock", "ورود موفق به حساب (" + how + ")", ctx.ip);
   return { userId: user.id, role: user.role, name: user.name };
+}
+
+const RESEND_SEC = 90;
+
+/** a code OTPy confirmed: kept hashed for 5 minutes so the 2FA step can follow (OTPy accepts each code once) */
+async function confirmOtpy(db: DB, key: string, phone: string, code: string) {
+  const hash = sha256(phone + ":" + code);
+  const [row] = await db.select().from(otpCodes).where(eq(otpCodes.phone, phone));
+  if (row && row.codeHash === hash && row.expiresAt > new Date()) return;
+  let ok = false;
+  try { ok = await otpyVerify(key, phone, code); }
+  catch (e) {
+    if (!(e instanceof OtpyError)) throw e;
+    console.warn("[otpy] verify", e.status, e.code);
+    if (e.code === "bad_input") fail("کد ۶ رقمی را کامل وارد کنید.");
+    if (e.code === "unauthorized") await tellOwners(db, "otpy:unauthorized", otpyProblem(e).staff);
+    fail("بررسی کد موقتاً ممکن نیست؛ چند لحظه دیگر دوباره تلاش کنید.", 503);
+  }
+  if (!ok) fail("کد واردشده درست نیست.");
+  const value = { phone, codeHash: hash, attempts: 0, expiresAt: new Date(Date.now() + 5 * 60_000) };
+  await db.insert(otpCodes).values(value).onConflictDoUpdate({ target: otpCodes.phone, set: value });
+}
+
+/** an SMS-service problem only the owner can fix (balance, key, limits): an in-app notice, at most once an hour */
+async function tellOwners(db: DB, key: string, text: string) {
+  try { await rateLimit(db, "staffnote:" + key, 1, 3600); } catch { return; }
+  const owners = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), or(eq(users.staffRole, "owner"), sql`${users.staffRole} is null`)));
+  for (const o of owners) await notify(db, o.id, "triangle-alert", text);
 }
 
 export const authRpc = {
@@ -55,15 +85,28 @@ export const authRpc = {
     return startSession(ctx, user!, temp ? "رمز موقت" : "رمز عبور");
   }),
 
-  "auth.sendOtp": method(z.tuple([str(20)]), async (ctx, [raw]) => {
+  /** retryIn: seconds before «ارسال دوباره» may be pressed (OTPy's retry_in when it says rate_limited) */
+  "auth.sendOtp": method(z.tuple([str(20)]), async (ctx, [raw]): Promise<{ retryIn: number; notice?: string }> => {
     const phone = toEnDigits(raw.trim());
     if (!PHONE_RE.test(phone)) fail("شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.");
     await rateLimit(ctx.db, "otp:ip:" + ctx.ip, 10, 3600);
     await rateLimit(ctx.db, "otp:phone:" + phone, 3, 600);
     const [user] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.phone, phone)).limit(1);
+    const otpy = await otpyActive(ctx.db);
     // do not reveal whether the number is registered: only registered numbers get an SMS
-    if (user) await sendOtpSms(phone, await issueOtp(ctx.db, phone));
-    return true;
+    if (!user) return { retryIn: RESEND_SEC };
+    if (!otpy) { await sendOtpSms(phone, await issueOtp(ctx.db, phone)); return { retryIn: RESEND_SEC }; }
+    // OTPy makes, sends and later checks the code itself
+    try { await otpySend(otpy, phone); }
+    catch (e) {
+      if (!(e instanceof OtpyError)) throw e;
+      if (e.code === "rate_limited") return { retryIn: Math.max(1, e.retryIn || RESEND_SEC), notice: "کد قبلی هنوز معتبر است؛ برای ارسال دوباره کمی صبر کنید." };
+      const p = otpyProblem(e);
+      console.warn("[otpy] send", e.status, e.code, e.cap);
+      if (p.staff) await tellOwners(ctx.db, "otpy:" + e.code, p.staff);
+      fail(p.message, p.status);
+    }
+    return { retryIn: RESEND_SEC };
   }),
 
   "auth.verifyOtp": method(z.tuple([str(20), str(10), str(10).optional()]), async (ctx, [raw, code, tfa]) => {
@@ -71,6 +114,13 @@ export const authRpc = {
     if (toEnDigits(code).length !== 6) fail("کد ۶ رقمی را کامل وارد کنید.");
     await rateLimit(ctx.db, "otpv:ip:" + ctx.ip, 30, 600);
     const [user] = await ctx.db.select().from(users).where(eq(users.phone, phone)).limit(1);
+    // OTPy checks its own codes, once each: a code it confirms is kept here (hashed, 5 minutes) so the local checks below,
+    // the 2FA step included, run on it as on a code made here. Unregistered numbers never reach OTPy.
+    const otpy = await otpyActive(ctx.db);
+    if (otpy) {
+      if (!user) fail("کد واردشده درست نیست.");
+      await confirmOtpy(ctx.db, otpy, phone, toEnDigits(code));
+    }
     // an SMS code replaces the password, never the second factor: with 2FA on, the app code (or a recovery code) is
     // asked for too. The SMS code stays valid for that step; a wrong 2FA code counts as a wrong guess against it.
     if (user?.twofaSecret) {
