@@ -1,4 +1,5 @@
 import "server-only";
+import { otpyKey, OtpyError, otpyUsage } from "../sms/otpy";
 import { SERVICES, type ServiceId } from "@/lib/services";
 import { credsView, loadPayCreds, PAY_GATEWAYS, savePayCred } from "../pay/creds";
 import { and, count, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
@@ -326,7 +327,7 @@ export const adminRpc = {
   "admin.saveSettings": method(z.tuple([z.object({
     siteName: z.string().max(60).optional(), supportEmail: z.string().max(120).optional(), supportPhone: z.string().max(40).optional(),
     registration: z.boolean().optional(), maintenance: z.boolean().optional(), tax: z.number().int().min(0).max(100).optional(),
-    gateways: z.record(z.string(), z.boolean()).optional(), smsProvider: z.string().max(40).optional(), smsKey: z.string().max(200).optional(),
+    gateways: z.record(z.string(), z.boolean()).optional(), smsProvider: z.string().max(40).optional(), smsKey: z.string().max(200).optional(), otpyKey: z.string().trim().max(200).optional(), otpyKeySet: z.boolean().optional(),
     smtpHost: z.string().max(253).optional(), smtpPort: z.number().int().min(1).max(65535).optional(), smsKeySet: z.boolean().optional(),
     affiliateRate: z.number().int().min(0).max(50).optional(),
     services: z.partialRecord(z.enum(SERVICES.map((x) => x.id) as [ServiceId, ...ServiceId[]]), z.boolean()).optional(),
@@ -342,15 +343,25 @@ export const adminRpc = {
       const site = new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://gereh.net").hostname.replace(/^www\./, "");
       if (patch.paasDomain === site || patch.paasDomain.endsWith("." + site)) fail("دامنه اپ‌ها باید جدا از دامنه سایت باشد (مثلاً gereh.dev).");
     }
-    const { smsKey, smsKeySet: _ignored, ...rest } = patch;
+    const { smsKey, smsKeySet: _ignored, otpyKey, otpyKeySet: _otpySet, ...rest } = patch;
+    if (otpyKey && !/^otpy_[\w-]{8,120}$/.test(otpyKey)) fail("کلید اوتی‌پای معتبر نیست؛ با otpy_ شروع می‌شود (dash.otpy.ir › کلیدهای اتصال).");
     const [row] = await ctx.db.select().from(kv).where(eq(kv.key, "settings"));
     const cur = { ...(await getSettings(ctx.db)), ...((row?.value as object) || {}) } as Record<string, unknown>;
     delete cur.payGateway;
-    const next = { ...cur, ...rest, ...(rest.services ? { services: { ...(cur.services as object), ...rest.services } } : {}), ...(smsKey ? { smsKeyEnc: seal(smsKey), smsKeySet: true } : {}) };
+    const next = { ...cur, ...rest, ...(rest.services ? { services: { ...(cur.services as object), ...rest.services } } : {}), ...(smsKey ? { smsKeyEnc: seal(smsKey), smsKeySet: true } : {}), ...(otpyKey ? { otpyKeyEnc: seal(otpyKey) } : {}) };
+    delete (next as Record<string, unknown>).otpyKeySet;
     await ctx.db.insert(kv).values({ key: "settings", value: next }).onConflictDoUpdate({ target: kv.key, set: { value: next } });
     await logAudit(ctx.db, actor(ctx), "ویرایش تنظیمات", Object.keys(patch).join(","), ctx.ip);
   }),
 
+  /** «بررسی اتصال» of OTPy: today's usage with the key in force (proves the key works); never the key */
+  "admin.otpyCheck": method(z.tuple([]), async (ctx) => {
+    needStaff(ctx, "settings");
+    const key = await otpyKey(ctx.db);
+    if (!key) fail("کلید اوتی‌پای وارد نشده است.");
+    try { return { ok: true as const, usage: await otpyUsage(key) }; }
+    catch (e) { if (e instanceof OtpyError) return { ok: false as const, error: e.code === "unauthorized" ? "کلید اشتباه یا غیرفعال است." : e.code === "network" ? "به api.otpy.ir وصل نشد." : "خطای OTPy: " + e.code }; throw e; }
+  }),
   /** payment gateway credentials: whether each is set, where from (panel / server environment), never the value */
   "admin.payGateways": method(z.tuple([]), async (ctx) => {
     needStaff(ctx, "billing");

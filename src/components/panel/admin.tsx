@@ -669,7 +669,8 @@ export function AdminSettings() {
   const tab = tabs.some((x) => x.id === picked) ? picked : tabs[0]?.id ?? "";
   const [s, setS] = useState(db.settings);
   const [smsKey, setSmsKey] = useState("");
-  const save = async (patch: Partial<typeof s> & { smsKey?: string }) => { await api.admin.saveSettings(patch); notify("تنظیمات ذخیره شد"); };
+  const [otpyKey, setOtpyKey] = useState("");
+  const save = async (patch: Partial<typeof s> & { smsKey?: string; otpyKey?: string }) => { await api.admin.saveSettings(patch); notify("تنظیمات ذخیره شد"); };
   return (
     <div>
       <PageTitle title="تنظیمات سیستم" />
@@ -718,17 +719,27 @@ export function AdminSettings() {
         {tab === "notify" && (
           <Card title="پیامک و ایمیل" icon="mail">
             <div className="grid sm:grid-cols-2 gap-4 max-w-3xl">
-              <Field label="سرویس پیامک"><Select value={s.smsProvider} label="سرویس پیامک" onChange={(v) => setS((x) => ({ ...x, smsProvider: v }))} options={["کاوه‌نگار", "ملی‌پیامک", "فراز اس‌ام‌اس"]} /></Field>
-              <Field label="کلید API پیامک" hint="فقط در سرور ذخیره می‌شود."><input type="password" autoComplete="new-password" value={smsKey} onChange={(e) => setSmsKey(e.target.value)} placeholder={s.smsKeySet ? "ذخیره شده؛ برای تغییر وارد کنید" : "••••••••••"} dir="ltr" className={INPUT + " text-start"} /></Field>
+              <Field label="سرویس پیامک"><Select value={s.smsProvider} label="سرویس پیامک" onChange={(v) => setS((x) => ({ ...x, smsProvider: v }))} options={[{ value: "OTPy", label: "اوتی‌پای (OTPy) — کد ورود" }, "کاوه‌نگار", "ملی‌پیامک", "فراز اس‌ام‌اس"]} /></Field>
+              {s.smsProvider === "OTPy"
+                ? <Field label="کلید API اوتی‌پای" hint="از dash.otpy.ir › کلیدهای اتصال؛ رمزنگاری‌شده در سرور ذخیره می‌شود و دوباره نمایش داده نمی‌شود."><input type="password" autoComplete="new-password" value={otpyKey} onChange={(e) => setOtpyKey(e.target.value.trim())} placeholder={s.otpyKeySet ? "ذخیره شده؛ برای تغییر کلید جدید را وارد کنید" : "otpy_…"} dir="ltr" className={INPUT + " text-start font-mono"} /></Field>
+                : <Field label="کلید API پیامک" hint="فقط در سرور ذخیره می‌شود."><input type="password" autoComplete="new-password" value={smsKey} onChange={(e) => setSmsKey(e.target.value)} placeholder={s.smsKeySet ? "ذخیره شده؛ برای تغییر وارد کنید" : "••••••••••"} dir="ltr" className={INPUT + " text-start"} /></Field>}
+              {s.smsProvider === "OTPy" && <p className="sm:col-span-2 text-xs text-white/55 leading-6">اوتی‌پای کد ورود ۶ رقمی را خودش می‌سازد، پیامک می‌کند و بررسی می‌کند. اگر سهمیه یا موجودی تمام شود، کلید غیرفعال شود یا به سقف برسد، کاربران پیام روشن می‌بینند و به شما اعلان داده می‌شود. پیامک‌های اطلاع‌رسانی (غیر از کد ورود) از اوتی‌پای ارسال نمی‌شوند.</p>}
               <Field label="سرور SMTP"><input value={s.smtpHost} onChange={(e) => setS((x) => ({ ...x, smtpHost: e.target.value }))} dir="ltr" className={INPUT + " text-start mono"} /></Field>
               <Field label="پورت SMTP"><input value={s.smtpPort || ""} inputMode="numeric" onChange={(e) => setS((x) => ({ ...x, smtpPort: +amountInput(e.target.value).slice(0, 5) }))} dir="ltr" className={INPUT + " text-start mono"} /></Field>
             </div>
-            <div className="mt-6 flex justify-end gap-2 max-w-3xl"><AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const r = await dashboardApi.testEmail(); notify("ایمیل آزمایشی به " + r.to + " ارسال شد", "mail"); }}>ارسال آزمایشی</AsyncButton><AsyncButton onClick={async () => {
+            <div className="mt-6 flex justify-end gap-2 max-w-3xl">{s.smsProvider === "OTPy" && s.otpyKeySet && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => {
+                const r = await api.admin.otpyCheck();
+                if (!r.ok) throw new Error(r.error);
+                const u = r.usage;
+                notify("اوتی‌پای وصل است؛ امروز " + fa(u.free_used_today) + " از " + fa(u.free_quota_today) + " رایگان، " + fa(u.paid_today) + " پولی" + (u.daily_limit ? "، سقف روزانه " + fa(u.daily_limit) : ""), "check");
+              }}>بررسی اتصال اوتی‌پای</AsyncButton>}<AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const r = await dashboardApi.testEmail(); notify("ایمیل آزمایشی به " + r.to + " ارسال شد", "mail"); }}>ارسال آزمایشی</AsyncButton><AsyncButton onClick={async () => {
                 if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(s.smtpHost.trim())) throw new Error("آدرس SMTP معتبر نیست.");
                 if (!(s.smtpPort > 0 && s.smtpPort < 65536)) throw new Error("پورت SMTP معتبر نیست.");
                 // the key is encrypted server-side (AES-GCM) and never sent back to the browser
-                await save({ smsProvider: s.smsProvider, smtpHost: s.smtpHost.trim(), smtpPort: s.smtpPort, ...(smsKey ? { smsKey } : {}) });
+                if (s.smsProvider === "OTPy" && !otpyKey && !s.otpyKeySet) throw new Error("کلید API اوتی‌پای را وارد کنید.");
+                await save({ smsProvider: s.smsProvider, smtpHost: s.smtpHost.trim(), smtpPort: s.smtpPort, ...(smsKey ? { smsKey } : {}), ...(otpyKey ? { otpyKey } : {}) });
                 setSmsKey(""); if (smsKey) setS((x) => ({ ...x, smsKeySet: true }));
+                setOtpyKey(""); if (otpyKey) setS((x) => ({ ...x, otpyKeySet: true }));
               }}>ذخیره</AsyncButton></div>
           </Card>
         )}

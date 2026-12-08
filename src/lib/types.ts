@@ -162,7 +162,9 @@ export type Settings = {
   gateways: Record<string, boolean>;
   /** services on sale (src/lib/services.ts); off = no new purchase, existing services keep running */
   services: Record<import("./services").ServiceId, boolean>;
-  smsProvider: string; smsKeySet: boolean; smtpHost: string; smtpPort: number;
+  smsProvider: string; smsKeySet: boolean;
+  /** an OTPy key is saved (or OTPY_API_KEY is set); with smsProvider "OTPy" it sends the login codes */
+  otpyKeySet: boolean; smtpHost: string; smtpPort: number;
   affiliateRate: number;
   /** seller details printed on official invoices */
   legalName: string; sellerNationalId: string; sellerEconomicCode: string; sellerAddress: string; sellerPostalCode: string;
