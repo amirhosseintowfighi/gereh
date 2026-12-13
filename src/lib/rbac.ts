@@ -69,6 +69,7 @@ export const PAGE_PERM: Record<string, Perm | Perm[]> = {
   "/admin": [],
   "/admin/access": [],
   "/admin/users": "users:view",
+  "/admin/kyc": "users:pii",
   "/admin/services": "services:view",
   "/admin/orders": "services:view",
   "/admin/domains": "services:view",

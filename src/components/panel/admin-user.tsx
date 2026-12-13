@@ -1,4 +1,5 @@
 "use client";
+import { KycReview } from "./admin-kyc";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -88,7 +89,6 @@ function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void>
         </Card>
         <Card title="اقدامات" icon="settings-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {canDo("users:manage") && u.kyc !== "verified" && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.admin.updateUser(u.id, { kyc: "verified" }); notify("احراز هویت تأیید شد"); await reload(); }}><Icon name="fingerprint" size={16} /> تأیید احراز</AsyncButton>}
             {canDo("users:security") && u.twofa && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const why = await prompt("چطور هویت " + u.name + " را تأیید کردید؟", { title: "بازنشانی ورود دومرحله‌ای", ok: "غیرفعال کن", hint: "فقط پس از تأیید هویت مشتری. مشتری اعلان می‌گیرد و این کار با دلیل در گزارش فعالیت می‌ماند." }); if (why === null) return; await adminDetailApi.resetTwofa(u.id, why); notify("ورود دومرحله‌ای غیرفعال شد", "shield-check"); await reload(); }}><Icon name="shield-alert" size={16} /> بازنشانی ورود دومرحله‌ای</AsyncButton>}
             {canDo("users:impersonate") && u.role === "user" && <AsyncButton className={BTN_G + BTN_MD} confirmText={"با حساب " + u.name + " وارد پنل کاربری شوید؟ این کار در گزارش فعالیت ثبت می‌شود."} onClick={async () => { await api.admin.impersonate(u.id); notify("اکنون پنل " + u.name + " را می‌بینید", "user-round"); router.push("/panel"); }}><Icon name="eye" size={16} /> ورود به‌جای کاربر</AsyncButton>}
             {canDo("users:pii") && canDo("users:manage") && <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { await api.auth.forgot(u.email); notify("ایمیل بازیابی رمز ارسال شد", "mail"); }}><Icon name="mail" size={16} /> ارسال بازیابی رمز</AsyncButton>}
@@ -101,6 +101,7 @@ function SummaryTab({ s, reload }: { s: UserSummary; reload: () => Promise<void>
             options={[{ value: "developer", label: "توسعه‌دهنده" }, { value: "startup", label: "استارتاپ" }, { value: "enterprise", label: "سازمانی" }]} /></Field>
         </Card>
       </div>
+      {canDo("users:pii") && <Card title="مدارک احراز هویت" icon="fingerprint"><KycReview uid={u.id} name={u.name} onDone={reload} /></Card>}
       <div className="grid lg:grid-cols-3 gap-4">
         {canDo("billing:adjust") && <Card title="اصلاح دستی موجودی" icon="wallet">
           <p className="text-xs text-white/55 leading-6 mb-2">موجودی فعلی {toman(u.balance)}. هر اصلاح با دلیل، نام شما و موجودی قبل/بعد در گزارش فعالیت ثبت می‌شود و دوبار کلیک فقط یک بار اعمال می‌شود.</p>

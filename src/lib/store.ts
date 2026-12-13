@@ -669,6 +669,8 @@ export const api = {
     saveAutoAlerts: (v: AutoAlerts) => rpc<AutoAlerts>("campaigns.saveAutoAlerts", v),
   },
   admin: {
+    kycDocs: (id: string) => rpc<{ kyc: string; files: { name: string; type: "image" | "pdf"; size: number; at: string; url: string }[] }>("admin.kycDocs", id),
+    kycDecision: (id: string, decision: "approve" | "reject", reason?: string) => rpc<void>("admin.kycDecision", id, decision, ...(reason ? [reason] : [])),
     updateUser: (id: string, patch: { status?: string; kyc?: string }, reason?: string) => rpc<{ changed: boolean }>("admin.updateUser", id, patch, ...(reason ? [reason] : [])),
     impersonate: (id: string) => rpc("admin.impersonate", id),
     stopImpersonate: () => rpc("admin.stopImpersonate"),
