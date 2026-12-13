@@ -2,6 +2,7 @@
 /* Admin › API هوش مصنوعی › «بهینه‌ساز توکن»: token reduction, cost savings, margin, cache hit rate, fallbacks and
    validation failures per feature / model / day; per-feature settings; the offline and the live benchmark. */
 import { useCallback, useEffect, useState } from "react";
+import { modelOptions } from "@/lib/ai";
 import { OPT_FEATURE_LABEL, OPT_LEVEL_LABEL, type BenchRow, type OfflineRow, type OptPolicy, type OptSettingsView, type OptStats, type OptSummary } from "@/lib/ai-opt";
 import { aiOptApi } from "@/lib/ai-opt-api";
 import { BTN_G, BTN_P, BTN_SM, INPUT_BASE } from "@/lib/cls";
@@ -56,7 +57,7 @@ function FeatureSettings({ view, onSaved }: { view: OptSettingsView; onSaved: ()
         <div className="flex flex-wrap items-center gap-4">
           <span className="flex items-center gap-2"><Switch on={enabled} onChange={setEnabled} label="بهینه‌ساز روشن" />بهینه‌ساز روشن</span>
           <Field label="cache_control"><Select label="cache_control" value={cacheControl} onChange={(v) => setCacheControl(v as typeof cacheControl)} options={[{ value: "auto", label: "خودکار (فقط OpenRouter)" + (view.openRouter ? " — فعال" : "") }, { value: "on", label: "روشن" }, { value: "off", label: "خاموش" }]} /></Field>
-          <Field label="نرخ دلار (تومان) برای usage.cost"><input inputMode="numeric" value={usdToman} onChange={(e) => setUsdToman(e.target.value.replace(/[^\d]/g, ""))} className={INPUT_BASE + " h-9 w-36 tabular"} /></Field>
+          <Field label="نرخ دلار (تومان) برای usage.cost" hint="خالی = نرخ قیمت‌گذاری OpenRouter"><input inputMode="numeric" value={usdToman} onChange={(e) => setUsdToman(e.target.value.replace(/[^\d]/g, ""))} className={INPUT_BASE + " h-9 w-36 tabular"} /></Field>
         </div>
         <p className="text-[11px] text-white/50 leading-6">روشن یا خاموش بودن بهینه‌سازی API عمومی (کلیدهای gk-) و زمین بازی فقط با شماست (ردیف «api»)؛ مشتری چیزی از آن نمی‌بیند: همان پاسخ مدل را می‌گیرد و حجم ورودی‌ای که در پاسخ و صورت‌حساب می‌بیند حجم درخواست خودش است. سطح ۰ یعنی فقط کش پرامپت. ترجمه فارسی→انگلیسی {view.translateConfigured ? "پیکربندی شده است (AI_OPT_TRANSLATE_URL)" : "پیکربندی نشده است (AI_OPT_TRANSLATE_URL خالی)"}.</p>
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="سیاست هر بخش">
@@ -104,7 +105,7 @@ function Benchmarks() {
       <Card title="محک زنده (اصلی در برابر بهینه)" icon="gauge">
         <p className="text-[11px] text-white/50 leading-6 mb-3">فقط با دستور مدیر اجرا می‌شود. هر نمونه دو بار با همان مدل و پارامترها فرستاده می‌شود؛ مصرف واقعی ثبت و پاسخ‌ها مقایسه می‌شوند. سقف هزینه هر اجرا به دلار است (حداکثر طبق تنظیمات).</p>
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="مدل"><Select label="مدل محک" value={model} onChange={setModel} options={models.map((m) => ({ value: m.id, label: m.name }))} /></Field>
+          <Field label="مدل"><Select label="مدل محک" value={model} onChange={setModel} options={modelOptions(models)} /></Field>
           <Field label="سقف هزینه (دلار)"><input inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d.]/g, ""))} className={INPUT_BASE + " h-9 w-24 tabular"} /></Field>
           <span className="flex items-center gap-2 text-xs pb-2"><Switch on={judge} onChange={setJudge} label="داور LLM" />داور LLM (در همان بودجه)</span>
           <AsyncButton disabled={!model} className={BTN_P + BTN_SM} confirmText={"محک زنده با سقف " + budget + " دلار اجرا شود؟"} onClick={async () => { await aiOptApi.benchStart(model, Number(budget) || 5, judge); notify("محک شروع شد", "gauge"); load(); }}>اجرای محک</AsyncButton>

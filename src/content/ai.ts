@@ -5,17 +5,18 @@ export type AiSnippet = { id: string; label: string; icon: string; note: string;
 export const AI_SNIPPETS: AiSnippet[] = [
   {
     id: "claude-code", label: "Claude Code", icon: "terminal", lang: "bash",
-    note: "Claude Code مستقیم با فرمت Anthropic به گره وصل می‌شود؛ ابزارها، استریم و فایل‌خوانی همه کار می‌کنند.",
+    note: "Claude Code مستقیم با فرمت Anthropic به گره وصل می‌شود؛ ابزارها، استریم و فایل‌خوانی همه کار می‌کنند. هر مدل دیگری (GPT، Gemini، DeepSeek…) را هم می‌توانید به‌جای Claude بگذارید.",
     code: (base, key) => `export ANTHROPIC_BASE_URL=${base}
 export ANTHROPIC_AUTH_TOKEN=${key}
-export ANTHROPIC_MODEL=claude-opus-5.5
-export ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-sonnet-5
+export ANTHROPIC_MODEL=anthropic/claude-opus-5.5
+export ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5
 claude`,
   },
   {
     id: "codex", label: "Codex CLI", icon: "code-xml", lang: "toml",
     note: "در ‎~/.codex/config.toml بگذارید و کلید را در متغیر GEREH_API_KEY قرار دهید (export GEREH_API_KEY=…).",
-    code: (base) => `model = "gpt-5.5"
+    code: (base) => `model = "openai/gpt-5.5"
 model_provider = "gereh"
 
 [model_providers.gereh]
@@ -31,7 +32,7 @@ wire_api = "responses"`,
 
 client = OpenAI(base_url="${base}/v1", api_key="${key}")
 r = client.chat.completions.create(
-    model="gpt-5.5",
+    model="openai/gpt-5.5",  # یا anthropic/claude-sonnet-5.5، google/gemini-3.7-flash، …
     messages=[{"role": "user", "content": "سلام!"}],
 )
 print(r.choices[0].message.content)`,
@@ -43,7 +44,7 @@ print(r.choices[0].message.content)`,
 
 client = anthropic.Anthropic(base_url="${base}", api_key="${key}")
 msg = client.messages.create(
-    model="claude-sonnet-5", max_tokens=1024,
+    model="anthropic/claude-sonnet-5.5", max_tokens=1024,
     messages=[{"role": "user", "content": "سلام!"}],
 )
 print(msg.content[0].text)`,
@@ -54,7 +55,7 @@ print(msg.content[0].text)`,
     code: (base, key) => `from google import genai
 
 client = genai.Client(api_key="${key}", http_options={"base_url": "${base}"})
-r = client.models.generate_content(model="gemini-3.7-flash", contents="سلام!")
+r = client.models.generate_content(model="google/gemini-3.7-flash", contents="سلام!")
 print(r.text)`,
   },
   {
@@ -64,12 +65,12 @@ print(r.text)`,
 
 const client = new OpenAI({ baseURL: "${base}/v1", apiKey: "${key}" });
 const r = await client.chat.completions.create({
-  model: "<model-id>", // از GET /v1/models
+  model: "deepseek/deepseek-v4-flash-0731", // هر شناسه از GET /v1/models
   messages: [{ role: "user", content: "سلام!" }],
 });
 console.log(r.choices[0].message.content);
 
-const e = await client.embeddings.create({ model: "<embedding-model-id>", input: ["متن اول", "متن دوم"] });
+const e = await client.embeddings.create({ model: "openai/text-embedding-3-small", input: ["متن اول", "متن دوم"] });
 console.log(e.data[0].embedding.length);`,
   },
   {
@@ -79,7 +80,7 @@ console.log(e.data[0].embedding.length);`,
 import { streamText } from "ai";
 
 const gereh = createOpenAICompatible({ name: "gereh", baseURL: "${base}/v1", apiKey: "${key}" });
-const result = streamText({ model: gereh("<model-id>"), prompt: "یک شعر کوتاه بنویس" });
+const result = streamText({ model: gereh("anthropic/claude-sonnet-5.5"), prompt: "یک شعر کوتاه بنویس" });
 for await (const part of result.textStream) process.stdout.write(part);`,
   },
   {
@@ -108,7 +109,60 @@ AI Agent › Chat Model › OpenAI Chat Model
     code: (base, key) => `API Provider:  OpenAI Compatible
 Base URL:      ${base}/v1
 API Key:       ${key}
-Model ID:      <model-id>   (از GET /v1/models)`,
+Model ID:      anthropic/claude-sonnet-5.5   (هر شناسه از GET /v1/models)`,
+  },
+  {
+    id: "cursor", label: "Cursor", icon: "mouse-pointer-click", lang: "text",
+    note: "در Cursor: Settings › Models. کلید گره را در OpenAI API Key بگذارید، «Override OpenAI Base URL» را روشن کنید و شناسه مدل را با «+ Add model» اضافه کنید.",
+    code: (base, key) => `OpenAI API Key:            ${key}
+Override OpenAI Base URL:  ${base}/v1
+Add model:                 anthropic/claude-sonnet-5.5
+                           openai/gpt-5.5`,
+  },
+  {
+    id: "continue", label: "Continue", icon: "code-xml", lang: "yaml",
+    note: "در ‎~/.continue/config.yaml (افزونه Continue برای VS Code و JetBrains):",
+    code: (base, key) => `models:
+  - name: Claude Sonnet (Gereh)
+    provider: openai
+    model: anthropic/claude-sonnet-5.5
+    apiBase: ${base}/v1
+    apiKey: ${key}
+    roles: [chat, edit, apply]
+  - name: Embeddings (Gereh)
+    provider: openai
+    model: openai/text-embedding-3-small
+    apiBase: ${base}/v1
+    apiKey: ${key}
+    roles: [embed]`,
+  },
+  {
+    id: "aider", label: "Aider", icon: "terminal", lang: "bash",
+    note: "Aider با پیشوند openai/ هر مدل سازگار با OpenAI را می‌پذیرد؛ پس شناسه گره بعد از آن می‌آید.",
+    code: (base, key) => `export OPENAI_API_BASE=${base}/v1
+export OPENAI_API_KEY=${key}
+aider --model openai/anthropic/claude-sonnet-5.5`,
+  },
+  {
+    id: "langchain", label: "LangChain", icon: "workflow", lang: "python",
+    note: "ChatOpenAI و OpenAIEmbeddings با base_url گره؛ ابزارها، استریم و structured output کار می‌کنند.",
+    code: (base, key) => `from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+
+llm = ChatOpenAI(model="google/gemini-3.7-flash", base_url="${base}/v1", api_key="${key}")
+print(llm.invoke("سلام!").content)
+
+emb = OpenAIEmbeddings(model="openai/text-embedding-3-small", base_url="${base}/v1", api_key="${key}")
+print(len(emb.embed_query("گره")))`,
+  },
+  {
+    id: "openrouter", label: "از OpenRouter", icon: "refresh-cw", lang: "python",
+    note: "اگر برنامه‌تان برای OpenRouter نوشته شده، فقط آدرس و کلید را عوض کنید؛ شناسه مدل‌ها دقیقاً همان شناسه‌های OpenRouter است.",
+    code: (base, key) => `# قبل:  base_url="https://openrouter.ai/api/v1", api_key="sk-or-…"
+# بعد:
+from openai import OpenAI
+
+client = OpenAI(base_url="${base}/v1", api_key="${key}")
+r = client.chat.completions.create(model="anthropic/claude-opus-5.5", messages=[{"role": "user", "content": "سلام!"}])`,
   },
   {
     id: "curl", label: "cURL", icon: "terminal", lang: "bash",
@@ -116,7 +170,7 @@ Model ID:      <model-id>   (از GET /v1/models)`,
     code: (base, key) => `curl ${base}/v1/chat/completions \\
   -H "Authorization: Bearer ${key}" \\
   -H "Content-Type: application/json" \\
-  -d '{"model":"gpt-5.6-luna","messages":[{"role":"user","content":"سلام!"}]}'`,
+  -d '{"model":"openai/gpt-5.6-luna","messages":[{"role":"user","content":"سلام!"}]}'`,
   },
 ];
 
@@ -138,35 +192,53 @@ export const AI_ENDPOINTS: [string, string, string][] = [
 ];
 
 export const AI_FEATURES: [string, string, string][] = [
-  ["layers", "همه مدل‌ها با یک کلید", "Claude، GPT، Gemini، DeepSeek، Qwen و GLM؛ بدون حساب خارجی، کارت ارزی یا VPN."],
-  ["plug", "سازگار با هر ابزار", "فرمت‌های OpenAI، Anthropic و Gemini روی یک آدرس؛ Claude Code، Codex، Cursor و n8n بدون تغییر کد."],
-  ["wallet", "پرداخت تومانی به ازای مصرف", "هزینه هر درخواست دقیقاً بر اساس توکن مصرفی از کیف پول کم می‌شود؛ بدون اشتراک ماهانه."],
-  ["shield-check", "کنترل کامل هزینه", "برای هر کلید سقف روزانه و ماهانه، محدودیت مدل و تعداد درخواست در دقیقه تعیین کنید."],
+  ["layers", "همه مدل‌های OpenRouter با یک کلید", "صدها مدل Claude، GPT، Gemini، DeepSeek، Qwen، Llama، Grok، Mistral و دیگران؛ بدون حساب خارجی، کارت ارزی یا VPN."],
+  ["tag", "قیمت OpenRouter، پرداخت تومانی", "قیمت هر مدل همان قیمت OpenRouter است که با نرخ ثابت دلار به تومان تبدیل می‌شود؛ هزینه هر درخواست بر اساس مصرف از کیف پول کم می‌شود."],
+  ["plug", "سازگار با هر ابزار", "فرمت‌های OpenAI، Anthropic و Gemini روی یک آدرس؛ Claude Code، Codex، Cursor، Cline، Continue و n8n بدون تغییر کد."],
+  ["shield-check", "کنترل کامل هزینه", "برای هر کلید سقف روزانه و ماهانه، مدل‌های مجاز، IP مجاز و تعداد درخواست در دقیقه تعیین کنید."],
   ["activity", "گزارش لحظه‌ای", "تک‌تک درخواست‌ها با کلید، مدل، توکن، هزینه، تأخیر و دلیل پایان؛ داشبورد روزانه، مدل و کلید با خروجی CSV."],
   ["sparkles", "Embedding، تصویر و صوت", "‎/v1/embeddings، ساخت و ویرایش تصویر، تبدیل متن و گفتار و Rerank با همان کلید و پرداخت تومانی."],
   ["book-open", "پایگاه دانش و چت", "فایل‌هایتان را بارگذاری کنید، در چت پنل با آن‌ها گفتگو کنید یا از API و MCP جست‌وجو کنید."],
-  ["zap", "استریم و ابزارها", "پاسخ استریم (SSE)، فراخوانی ابزار (function calling)، ورودی تصویر و خروجی JSON."],
+  ["zap", "استریم، ابزار و استدلال", "پاسخ استریم (SSE)، فراخوانی ابزار، ورودی تصویر و PDF، خروجی JSON ساختاریافته، reasoning و جست‌وجوی وب (‎:online)."],
 ];
 
 export const AI_FAQ: [string, string][] = [
-  ["قیمت‌ها چطور محاسبه می‌شوند؟", "قیمت هر مدل به ازای یک میلیون توکن ورودی و خروجی جدا اعلام می‌شود. هزینه هر درخواست = (توکن ورودی × قیمت ورودی + توکن خروجی × قیمت خروجی) ÷ یک میلیون، به تومان. درخواست‌های ناموفق هزینه‌ای ندارند."],
+  ["قیمت‌ها چطور محاسبه می‌شوند؟", "قیمت هر مدل همان قیمت OpenRouter به دلار است که با نرخ ثابت دلار گره به تومان تبدیل شده است. هزینه هر درخواست = (توکن ورودی × قیمت ورودی + توکن خروجی × قیمت خروجی) ÷ یک میلیون، به تومان. برای درخواست‌هایی که OpenRouter هزینه واقعی‌شان را جداگانه اعلام می‌کند (مثل کانتکست خیلی طولانی، جست‌وجوی وب، تصویر و صوت) همان هزینه واقعی ملاک است. درخواست‌های ناموفق هزینه‌ای ندارند."],
+  ["شناسه مدل‌ها چیست؟", "دقیقاً همان شناسه‌های OpenRouter، مثل anthropic/claude-opus-5.5، openai/gpt-5.5 یا google/gemini-3.7-flash. فهرست کامل با قیمت در همین صفحه و در GET /v1/models است. شناسه‌های کوتاه قدیمی گره (مثل claude-opus-5.5) هم همچنان کار می‌کنند."],
+  ["برنامه‌ام برای OpenRouter نوشته شده؛ چه باید بکنم؟", "فقط آدرس پایه را به آدرس گره و کلید را به کلید gk- خودتان تغییر دهید. شناسه مدل‌ها، فرمت درخواست و پاسخ، استریم، ابزارها و پسوند ‎:online همه مثل OpenRouter است."],
   ["چرا موقع ارسال درخواست مبلغی از کیف پول رزرو می‌شود؟", "برای جلوگیری از منفی شدن موجودی، پیش از ارسال حداکثر هزینه ممکن رزرو می‌شود و بلافاصله پس از پاسخ، مازاد آن برمی‌گردد. در گزارش فقط هزینه واقعی ثبت می‌شود."],
   ["با Claude Code و Codex کار می‌کند؟", "بله. Claude Code از مسیر ‎/v1/messages‎ (فرمت Anthropic) و Codex از ‎/v1/responses‎ استفاده می‌کند و هر دو کامل پشتیبانی می‌شوند؛ دستور راه‌اندازی در پنل و مستندات آمده است."],
-  ["اطلاعات درخواست‌های من ذخیره می‌شود؟", "به‌طور پیش‌فرض خیر. گره متن درخواست و پاسخ را ذخیره نمی‌کند؛ فقط مدل، تعداد توکن، هزینه و زمان پاسخ برای گزارش و صورتحساب ۳۰ یا ۶۰ روز نگه داشته می‌شود. ثبت متن فقط اگر خودتان برای اشکال‌زدایی روشن کنید انجام می‌شود."],
+  ["اطلاعات درخواست‌های من ذخیره می‌شود؟", "گره متن درخواست و پاسخ را به‌طور پیش‌فرض ذخیره نمی‌کند؛ فقط مدل، تعداد توکن، هزینه و زمان پاسخ برای گزارش و صورتحساب ۳۰ یا ۶۰ روز نگه داشته می‌شود. درخواست برای پاسخ‌گویی از طریق OpenRouter به سازنده مدل می‌رسد و تابع سیاست حریم خصوصی همان سازنده است."],
   ["کلیدم لو رفت؛ چه کنم؟", "از پنل › API هوش مصنوعی کلید را باطل کنید و کلید جدید بسازید. با تعیین سقف روزانه برای هر کلید، خسارت احتمالی همیشه محدود است."],
   ["محدودیت سرعت دارد؟", "به‌طور پیش‌فرض ۱۲۰ درخواست در دقیقه برای هر کلید؛ تا ۶۰۰ درخواست قابل تنظیم است. برای نیاز بیشتر تیکت بزنید."],
 ];
 
-export function aiDocs(base: string, models: { id: string; name: string; inPrice: number; outPrice: number; context: number }[]) {
+export type DocModel = { id: string; name: string; kind: string; inPrice: number; outPrice: number; unitPrice: number; context: number };
+
+export function aiDocs(base: string, models: DocModel[], usdRate: number) {
   const t = (n: number) => n.toLocaleString("fa-IR");
   const snip = (id: string) => { const s = AI_SNIPPETS.find((x) => x.id === id)!; return s.note + "\n\n```" + s.lang + "\n" + s.code(base, "gk-YOUR-KEY") + "\n```"; };
-  return `API هوش مصنوعی گره یک درگاه واحد برای مدل‌های Claude، GPT، Gemini، DeepSeek و دیگران است. همان API رسمی هر سازنده را روی آدرس گره صدا می‌زنید؛ گره درخواست را به مدل می‌رساند، پاسخ را در **همان فرمتی که فرستاده‌اید** برمی‌گرداند و هزینه را به تومان از کیف پول کم می‌کند.
+  const chat = models.filter((m) => m.kind === "chat");
+  const count = (k: string) => t(models.filter((m) => m.kind === k).length);
+  // a worked example at the live rate: $3 in / $15 out per 1M tokens
+  const exIn = 3 * usdRate, exOut = 15 * usdRate, exCost = Math.ceil((2000 * exIn + 500 * exOut) / 1e6);
+  return `API هوش مصنوعی گره روی **OpenRouter** ساخته شده است: همه مدل‌هایی که OpenRouter ارائه می‌دهد (${t(models.length)} مدل؛ ${count("chat")} مدل گفتگو، ${count("embedding")} Embedding، ${count("image")} تصویر، ${count("tts")} متن به گفتار، ${count("stt")} گفتار به متن و ${count("rerank")} Rerank) را با **یک کلید گره** و **پرداخت تومانی** صدا می‌زنید؛ بدون حساب خارجی، کارت ارزی یا VPN.
 
-## شروع سریع
+همان API رسمی هر سازنده را روی آدرس گره صدا بزنید: OpenAI، Anthropic یا Gemini. گره درخواست را به OpenRouter می‌رساند، پاسخ را در **همان فرمتی که فرستاده‌اید** برمی‌گرداند و هزینه را به تومان از کیف پول کم می‌کند.
 
-1. در گره ثبت‌نام کنید و [کیف پول](/panel/billing) را شارژ کنید.
-2. در [پنل › API هوش مصنوعی](/panel/ai) یک کلید بسازید. کلید با \`gk-\` شروع می‌شود و **فقط یک بار** نمایش داده می‌شود.
-3. در برنامه یا ابزارتان آدرس پایه را به \`${base}\` تغییر دهید و کلید را به‌جای کلید OpenAI، Anthropic یا Gemini بگذارید.
+## شروع سریع در چهار قدم
+
+1. در گره [ثبت‌نام](/auth) کنید و [کیف پول](/panel/billing) را شارژ کنید؛ حداقل خریدی وجود ندارد.
+2. در [پنل › API هوش مصنوعی › کلیدها](/panel/ai) یک کلید بسازید. کلید با \`gk-\` شروع می‌شود و **فقط یک بار** نمایش داده می‌شود؛ همان لحظه کپی کنید. برای امنیت سقف هزینه روزانه بگذارید.
+3. مدل را از [فهرست مدل‌ها](/ai-api#pricing) انتخاب کنید و شناسه‌اش را کپی کنید (مثلاً \`anthropic/claude-sonnet-5.5\`).
+4. در برنامه یا ابزارتان آدرس پایه را به \`${base}\` تغییر دهید و کلید گره را بگذارید. اولین درخواست:
+
+\`\`\`bash
+curl ${base}/v1/chat/completions \\
+  -H "Authorization: Bearer gk-YOUR-KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"openai/gpt-5.6-luna","messages":[{"role":"user","content":"سلام! خودت را معرفی کن."}]}'
+\`\`\`
 
 ## نشانی پایه
 
@@ -174,7 +246,11 @@ export function aiDocs(base: string, models: { id: string; name: string; inPrice
 ${base}
 \`\`\`
 
-برای SDKهای OpenAI آدرس \`${base}/v1\` و برای Anthropic و Gemini خود \`${base}\` را بدهید.
+| کتابخانه یا ابزار | آدرسی که وارد می‌کنید |
+|---|---|
+| OpenAI SDK، LangChain، Cursor، n8n، Cline و هر ابزار «OpenAI Compatible» | \`${base}/v1\` |
+| Anthropic SDK و Claude Code | \`${base}\` |
+| Google Gemini SDK | \`${base}\` |
 
 ## احراز هویت
 
@@ -187,77 +263,239 @@ ${base}
 | هدر Gemini | \`x-goog-api-key: gk-…\` |
 | پارامتر Gemini | \`?key=gk-…\` |
 
+کلید را فقط در سرور یا متغیر محیطی نگه دارید و هرگز در کد سمت مرورگر، اپ موبایل یا مخزن عمومی قرار ندهید. اگر لو رفت، از پنل باطلش کنید و کلید تازه بسازید.
+
+## شناسه مدل‌ها
+
+شناسه هر مدل **دقیقاً همان شناسه OpenRouter** است: نام سازنده، یک \`/\` و نام مدل.
+
+| سازنده | نمونه شناسه |
+|---|---|
+| Anthropic | \`anthropic/claude-opus-5.5\`، \`anthropic/claude-sonnet-5.5\`، \`anthropic/claude-haiku-5.5\` |
+| OpenAI | \`openai/gpt-5.5\`، \`openai/gpt-5.6-luna\` |
+| Google | \`google/gemini-3.7-flash\` |
+| DeepSeek | \`deepseek/deepseek-v4-flash-0731\` |
+| xAI | \`x-ai/grok-4.6\` |
+| Qwen | \`qwen/qwen3.8-27b\` |
+
+- فهرست کامل همراه با قیمت تومانی در [صفحه مدل‌ها](/ai-api#pricing)، در [پنل › مدل‌ها و قیمت](/panel/ai) و از طریق \`GET ${base}/v1/models\` در دسترس است. پاسخ این مسیر برای هر مدل \`kind\` (نوع)، \`context_length\`، \`vision\`، \`tools\` و \`pricing\` (به تومان) دارد.
+- شناسه‌های کوتاه قدیمی گره (مثل \`claude-opus-5.5\` یا \`gpt-5.5\`) همچنان کار می‌کنند و به همان مدل OpenRouter می‌رسند؛ برای پروژه‌های تازه شناسه کامل را به‌کار ببرید.
+- پسوند \`:online\` (مثلاً \`openai/gpt-5.5:online\`) جست‌وجوی وب را برای همان درخواست روشن می‌کند.
+- فهرست مدل‌ها هر چند ساعت یک بار با OpenRouter همگام می‌شود؛ مدل‌های تازه خودکار اضافه و مدل‌هایی که OpenRouter کنار می‌گذارد غیرفعال می‌شوند.
+
+## قیمت‌گذاری
+
+قیمت هر مدل **همان قیمت OpenRouter** است که با **دلار ${t(usdRate)} تومانی** به تومان تبدیل شده است:
+
+\`\`\`
+قیمت تومانی = قیمت OpenRouter به دلار × ${t(usdRate)}
+\`\`\`
+
+| نوع مدل | واحد قیمت |
+|---|---|
+| گفتگو | یک میلیون توکن ورودی و یک میلیون توکن خروجی (جدا) |
+| Embedding | یک میلیون توکن ورودی |
+| تصویر | هر تصویر |
+| متن به گفتار | یک میلیون نویسه |
+| گفتار به متن | هر دقیقه صوت |
+| Rerank | هر ۱۰۰۰ جست‌وجو |
+
+**یک مثال:** مدلی که در OpenRouter ۳ دلار برای هر میلیون توکن ورودی و ۱۵ دلار برای هر میلیون توکن خروجی است، در گره ${t(exIn)} و ${t(exOut)} تومان می‌شود. درخواستی با ۲٬۰۰۰ توکن ورودی و ۵۰۰ توکن خروجی:
+
+\`\`\`
+(2000 × ${exIn} + 500 × ${exOut}) ÷ 1,000,000 ≈ ${exCost} تومان
+\`\`\`
+
+- هزینه هر درخواست = (توکن ورودی × قیمت ورودی + توکن خروجی × قیمت خروجی) ÷ ۱٬۰۰۰٬۰۰۰، به تومان و رو به بالا.
+- توکن‌های استدلال (reasoning) جزو توکن خروجی حساب می‌شوند.
+- برای درخواست‌هایی که هزینه واقعی‌شان در OpenRouter بیشتر از قیمت فهرست است (کانتکست بسیار طولانی با قیمت پلکانی، جست‌وجوی وب، ابزارهای سمت سرور)، همان هزینه واقعی OpenRouter با همان نرخ دلار ملاک است. برای تصویر، صوت، Embedding و Rerank هم هر جا OpenRouter هزینه واقعی را اعلام کند، همان مبنای صورتحساب است.
+- پیش از ارسال، حداکثر هزینه ممکن (بر اساس \`max_tokens\`) از کیف پول **رزرو** و بلافاصله پس از پاسخ، مازاد آن برگردانده می‌شود. اگر \`max_tokens\` نفرستید ۸٬۱۹۲ در نظر گرفته می‌شود؛ با کم کردن آن، رزرو کمتری لازم است.
+- درخواست ناموفق (خطای سرویس‌دهنده) هیچ هزینه‌ای ندارد.
+- هر پاسخ موفق هدر \`x-gereh-charged-toman\` (هزینه به تومان) و \`x-gereh-request-id\` (شناسه پیگیری) دارد.
+- مصرف هر ۱۰ دقیقه در یک تراکنش «مصرف» در صورتحساب جمع می‌شود و جزئیات هر درخواست در [پنل › گزارش درخواست‌ها](/panel/ai) هست.
+
 ## مسیرها
 
 | متد | مسیر | توضیح |
 |---|---|---|
 ${AI_ENDPOINTS.map(([m, p, d]) => "| " + m + " | `" + p + "` | " + d + " |").join("\n")}
 
-## Claude Code
+## اتصال ابزارها
+
+### Claude Code
 
 ${snip("claude-code")}
 
-## Codex CLI
+### Codex CLI
 
 ${snip("codex")}
 
-## OpenAI SDK و ابزارهای سازگار
+### Cursor
 
-${snip("openai")}
+${snip("cursor")}
 
-در Cursor: Settings › Models › OpenAI API Key، کلید گره را وارد و «Override OpenAI Base URL» را روی \`${base}/v1\` بگذارید. در n8n، اعتبارنامه OpenAI را با Base URL همین آدرس بسازید.
-
-## Anthropic SDK
-
-${snip("anthropic")}
-
-## Gemini SDK
-
-${snip("gemini")}
-
-## OpenAI SDK در JavaScript
-
-${snip("openai-js")}
-
-## Vercel AI SDK
-
-${snip("vercel-ai")}
-
-## n8n
-
-${snip("n8n")}
-
-## Open WebUI
-
-${snip("openwebui")}
-
-## Cline
+### Cline
 
 ${snip("cline")}
 
-## cURL
+### Continue
+
+${snip("continue")}
+
+### Aider
+
+${snip("aider")}
+
+### n8n
+
+${snip("n8n")}
+
+### Open WebUI
+
+${snip("openwebui")}
+
+## کتابخانه‌ها
+
+### OpenAI SDK (Python)
+
+${snip("openai")}
+
+### OpenAI SDK (JavaScript)
+
+${snip("openai-js")}
+
+### Anthropic SDK
+
+${snip("anthropic")}
+
+### Gemini SDK
+
+${snip("gemini")}
+
+### Vercel AI SDK
+
+${snip("vercel-ai")}
+
+### LangChain
+
+${snip("langchain")}
+
+### کوچ از OpenRouter
+
+${snip("openrouter")}
+
+### cURL
 
 ${snip("curl")}
 
+## استریم
+
+در همه فرمت‌ها استریم پشتیبانی می‌شود: \`"stream": true\` در OpenAI و Anthropic و مسیر \`:streamGenerateContent?alt=sse\` در Gemini. رویدادها دقیقاً با قالب رسمی هر سازنده ارسال می‌شوند، پس SDKها و ابزارها بدون تغییر کار می‌کنند. در OpenAI Chat برای دریافت مصرف توکن در انتهای استریم \`"stream_options": {"include_usage": true}\` بفرستید.
+
+\`\`\`python
+stream = client.chat.completions.create(
+    model="anthropic/claude-sonnet-5.5",
+    messages=[{"role": "user", "content": "یک داستان کوتاه بنویس"}],
+    stream=True,
+)
+for chunk in stream:
+    print(chunk.choices[0].delta.content or "", end="", flush=True)
+\`\`\`
+
+## فراخوانی ابزار (Function calling)
+
+مدل‌هایی که در فهرست با «ابزار» مشخص شده‌اند (فیلد \`tools: true\` در ‎/v1/models) فراخوانی ابزار را پشتیبانی می‌کنند. ابزار را با فرمت OpenAI یا Anthropic تعریف کنید:
+
+\`\`\`python
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "آب‌وهوای یک شهر",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+    },
+}]
+r = client.chat.completions.create(model="openai/gpt-5.5", messages=[{"role": "user", "content": "هوای تهران؟"}], tools=tools)
+print(r.choices[0].message.tool_calls)
+\`\`\`
+
+## ورودی تصویر و فایل
+
+مدل‌های دارای «ورودی تصویر» (\`vision: true\`) تصویر را به شکل نشانی یا data URL می‌پذیرند:
+
+\`\`\`python
+r = client.chat.completions.create(
+    model="google/gemini-3.7-flash",
+    messages=[{"role": "user", "content": [
+        {"type": "text", "text": "در این تصویر چه می‌بینی؟"},
+        {"type": "image_url", "image_url": {"url": "https://example.com/photo.jpg"}},
+    ]}],
+)
+\`\`\`
+
+## خروجی JSON ساختاریافته
+
+\`\`\`python
+r = client.chat.completions.create(
+    model="openai/gpt-5.5",
+    messages=[{"role": "user", "content": "نام و سن را از این جمله درآور: «سارا ۲۸ ساله است»"}],
+    response_format={"type": "json_schema", "json_schema": {"name": "person", "strict": True, "schema": {
+        "type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer"}}, "required": ["name", "age"], "additionalProperties": False}}},
+)
+\`\`\`
+
+## استدلال (Reasoning)
+
+برای مدل‌های استدلالی میزان تفکر را با \`reasoning\` (یا \`reasoning_effort\` در فرمت OpenAI) تعیین کنید؛ توکن‌های استدلال جزو خروجی حساب می‌شوند:
+
+\`\`\`json
+{"model": "anthropic/claude-opus-5.5", "messages": [...], "reasoning": {"effort": "high"}}
+\`\`\`
+
+## جست‌وجوی وب و مسیریابی
+
+- با افزودن \`:online\` به شناسه مدل گفتگو (مثلاً \`openai/gpt-5.5:online\`) مدل پیش از پاسخ در وب جست‌وجو می‌کند. هزینه جست‌وجو طبق قیمت OpenRouter به هزینه درخواست اضافه می‌شود.
+- برای هر کلید می‌توانید **اولویت مسیریابی** را در پنل انتخاب کنید: ارزان‌ترین، بیشترین سرعت تولید یا کمترین تأخیر. این ترجیح به‌صورت \`provider.sort\` به OpenRouter فرستاده می‌شود و OpenRouter از میان ارائه‌دهندگان همان مدل، مناسب‌ترین را انتخاب می‌کند.
+- اگر ارائه‌دهنده‌ای از دسترس خارج شود، OpenRouter خودکار سراغ ارائه‌دهنده دیگرِ همان مدل می‌رود.
+- فهرست جایگزین (\`models\`) و \`route\` پذیرفته نمی‌شوند، تا هر درخواست دقیقاً با قیمت مدلی که خواسته‌اید حساب شود.
+
 ## Embedding، تصویر، صوت و Rerank
 
-هر مدل یک **نوع** دارد (گفتگو، Embedding، تصویر، متن به گفتار، گفتار به متن، Rerank) که در \`GET /v1/models\` (فیلد \`kind\` و \`pricing\`) آمده است و فقط روی مسیر همان نوع پذیرفته می‌شود. واحد قیمت هر نوع:
+هر مدل یک **نوع** دارد که در \`GET /v1/models\` (فیلد \`kind\` و \`pricing\`) آمده است و فقط روی مسیر همان نوع پذیرفته می‌شود:
 
-| نوع | مسیر | واحد قیمت |
+| نوع | مسیر | نمونه مدل |
 |---|---|---|
-| گفتگو | \`/v1/chat/completions\`، \`/v1/responses\`، \`/v1/messages\` | یک میلیون توکن ورودی و خروجی |
-| Embedding | \`/v1/embeddings\` | یک میلیون توکن ورودی |
-| تصویر | \`/v1/images/generations\`، \`/v1/images/edits\` | هر تصویر |
-| متن به گفتار | \`/v1/audio/speech\` | یک میلیون نویسه |
-| گفتار به متن | \`/v1/audio/transcriptions\` | هر دقیقه صوت |
-| Rerank | \`/v1/rerank\` | هر ۱۰۰۰ جست‌وجو (هر ۱۰۰ سند یک جست‌وجو) |
+| گفتگو | \`/v1/chat/completions\`، \`/v1/responses\`، \`/v1/messages\` | \`anthropic/claude-sonnet-5.5\` |
+| Embedding | \`/v1/embeddings\` | \`openai/text-embedding-3-small\` |
+| تصویر | \`/v1/images/generations\`، \`/v1/images/edits\` | \`openai/gpt-image-2\`، \`black-forest-labs/flux.2-pro\` |
+| متن به گفتار | \`/v1/audio/speech\` | \`elevenlabs/eleven-v4-turbo\` |
+| گفتار به متن | \`/v1/audio/transcriptions\` | \`openai/whisper-1\` |
+| Rerank | \`/v1/rerank\` | \`cohere/rerank-v3.5\` |
 
 \`\`\`bash
+# Embedding
 curl ${base}/v1/embeddings -H "Authorization: Bearer gk-YOUR-KEY" -H "Content-Type: application/json" \\
-  -d '{"model":"<embedding-model-id>","input":["سلام","درود"]}'
+  -d '{"model":"openai/text-embedding-3-small","input":["سلام","درود"]}'
 
+# ساخت تصویر
+curl ${base}/v1/images/generations -H "Authorization: Bearer gk-YOUR-KEY" -H "Content-Type: application/json" \\
+  -d '{"model":"openai/gpt-image-2","prompt":"یک گربه ایرانی روی فرش، نقاشی آبرنگ","n":1}'
+
+# ویرایش تصویر (multipart)
+curl ${base}/v1/images/edits -H "Authorization: Bearer gk-YOUR-KEY" \\
+  -F model=openai/gpt-image-2 -F image=@photo.png -F prompt="پس‌زمینه را آسمان شب کن"
+
+# متن به گفتار (پاسخ: فایل صوتی؛ voice ویژه هر مدل است)
+curl ${base}/v1/audio/speech -H "Authorization: Bearer gk-YOUR-KEY" -H "Content-Type: application/json" \\
+  -d '{"model":"elevenlabs/eleven-v4-turbo","input":"سلام، به گره خوش آمدید.","voice":"<voice-id>"}' -o hello.mp3
+
+# گفتار به متن
 curl ${base}/v1/audio/transcriptions -H "Authorization: Bearer gk-YOUR-KEY" \\
-  -F model=<stt-model-id> -F file=@voice.mp3 -F response_format=verbose_json
+  -F model=openai/whisper-1 -F file=@voice.mp3 -F response_format=verbose_json
+
+# Rerank
+curl ${base}/v1/rerank -H "Authorization: Bearer gk-YOUR-KEY" -H "Content-Type: application/json" \\
+  -d '{"model":"cohere/rerank-v3.5","query":"بازگشت وجه","documents":["شرایط بازگشت وجه…","ساعات کاری…"],"top_n":1}'
 \`\`\`
 
 ## پایگاه دانش (RAG)
@@ -271,57 +509,40 @@ curl ${base}/kb/KB_ID/query -H "Authorization: Bearer gk-YOUR-KEY" -H "Content-T
 
 پاسخ فهرست قطعه‌های مرتبط با \`text\`، \`score\` (شباهت کسینوسی)، \`document\` و \`chunk\` است. در «چت» پنل هم می‌توانید پایگاه دانش را برای یک گفتگو انتخاب کنید. ابزارهای \`list_knowledge_bases\` و \`query_knowledge_base\` در [سرور MCP](/docs/mcp) هم در دسترس‌اند.
 
-## مسیریابی و جست‌وجوی وب
-
-- برای هر کلید می‌توانید اولویت مسیریابی (ارزان‌ترین، بیشترین سرعت تولید یا کمترین تأخیر) را تعیین کنید؛ این ترجیح با هدر به سرویس‌دهنده بالادستی فرستاده می‌شود.
-- پسوند \`:online\` روی شناسه مدل گفتگو (مثلاً \`<model-id>:online\`) بدون تغییر به سرویس‌دهنده می‌رسد و با قیمت همان مدل حساب می‌شود.
-
-## استریم
-
-در همه فرمت‌ها استریم پشتیبانی می‌شود: \`"stream": true\` در OpenAI و Anthropic و مسیر \`:streamGenerateContent?alt=sse\` در Gemini. رویدادها دقیقاً با قالب رسمی هر سازنده ارسال می‌شوند، پس SDKها و ابزارها بدون تغییر کار می‌کنند. در OpenAI Chat برای دریافت مصرف توکن در انتهای استریم \`"stream_options": {"include_usage": true}\` بفرستید.
-
-## هزینه و صورتحساب
-
-- هزینه هر درخواست = (توکن ورودی × قیمت ورودی + توکن خروجی × قیمت خروجی) ÷ ۱٬۰۰۰٬۰۰۰، به تومان و رو به بالا.
-- پیش از ارسال، حداکثر هزینه ممکن (بر اساس \`max_tokens\`) از کیف پول **رزرو** و بلافاصله پس از پاسخ، مازاد آن برگردانده می‌شود. اگر \`max_tokens\` نفرستید ۸٬۱۹۲ در نظر گرفته می‌شود.
-- درخواست ناموفق (خطای سرویس‌دهنده) هیچ هزینه‌ای ندارد.
-- هر پاسخ موفق هدر \`x-gereh-charged-toman\` (هزینه به تومان) و \`x-gereh-request-id\` (شناسه پیگیری) دارد.
-- مصرف هر ۱۰ دقیقه در یک تراکنش «مصرف» در صورتحساب جمع می‌شود.
-
-## محدودیت‌ها
+## محدودیت‌ها و امنیت
 
 - برای هر کلید می‌توانید سقف هزینه روزانه و ماهانه، فهرست مدل‌های مجاز، IPهای مجاز، تعداد درخواست در دقیقه (پیش‌فرض ۱۲۰، حداکثر ۶۰۰) و تاریخ انقضا تعیین کنید و آن را موقتاً غیرفعال کنید.
 - کلیدها را می‌توانید در **پروژه** گروه‌بندی کنید و برای هر پروژه سقف هزینه ماهانه بگذارید.
 - برای کم شدن موجودی کیف پول از یک حد، هشدار تنظیم کنید.
 - حداکثر حجم هر درخواست ۱۶ مگابایت است.
 - در Responses API حالت ذخیره سمت سرور (\`previous_response_id\`، \`background\`، \`conversation\`) پشتیبانی نمی‌شود؛ تاریخچه را در \`input\` بفرستید. Codex به‌طور پیش‌فرض همین کار را می‌کند.
-- متن درخواست‌ها و پاسخ‌ها به‌طور پیش‌فرض ذخیره نمی‌شود؛ فقط کلید، مدل، وضعیت، توکن، هزینه، زمان پاسخ و دلیل پایان در گزارش می‌ماند (۳۰ یا ۶۰ روز). ثبت متن برای اشکال‌زدایی اختیاری است و در تنظیمات روشن می‌شود.
+- متن درخواست‌ها و پاسخ‌ها به‌طور پیش‌فرض در گره ذخیره نمی‌شود؛ فقط کلید، مدل، وضعیت، توکن، هزینه، زمان پاسخ و دلیل پایان در گزارش می‌ماند (۳۰ یا ۶۰ روز). ثبت متن برای اشکال‌زدایی اختیاری است و در تنظیمات روشن می‌شود. درخواست برای پاسخ‌گویی از طریق OpenRouter به ارائه‌دهنده مدل می‌رسد.
 
 ## کدهای خطا
 
 | HTTP | کد | معنی |
 |---|---|---|
-| 400 | \`invalid_request\` | بدنه یا پارامترها نادرست است |
+| 400 | \`invalid_request\` | بدنه یا پارامترها نادرست است (پیام مدل هم در متن خطا می‌آید) |
+| 400 | \`wrong_model_kind\` | مدل برای این مسیر نیست (مثلاً مدل گفتگو روی ‎/v1/embeddings) |
 | 401 | \`invalid_api_key\` / \`key_expired\` | کلید نامعتبر یا منقضی |
 | 402 | \`insufficient_balance\` | موجودی کیف پول کافی نیست |
 | 402 | \`key_budget_exceeded\` | سقف روزانه یا ماهانه کلید پر شده |
 | 402 | \`project_budget_exceeded\` | سقف ماهانه پروژه کلید پر شده |
-| 400 | \`wrong_model_kind\` | مدل برای این مسیر نیست (مثلاً مدل گفتگو روی ‎/v1/embeddings) |
 | 403 | \`ip_not_allowed\` | درخواست از IP مجاز کلید نیامده است |
 | 403 | \`key_disabled\` / \`model_not_allowed\` | کلید باطل شده یا مدل برای این کلید مجاز نیست |
-| 404 | \`model_not_found\` | مدل وجود ندارد یا غیرفعال است |
+| 404 | \`model_not_found\` | مدل وجود ندارد یا غیرفعال است؛ شناسه را از ‎/v1/models بردارید |
 | 429 | \`rate_limit_exceeded\` | سقف درخواست در دقیقه کلید |
-| 429 | \`upstream_rate_limited\` | ظرفیت لحظه‌ای مدل پر است؛ دوباره تلاش کنید |
+| 429 | \`upstream_rate_limited\` | ظرفیت لحظه‌ای مدل پر است؛ چند ثانیه بعد دوباره تلاش کنید |
 | 502 | \`upstream_error\` / \`upstream_unavailable\` | خطای سرویس‌دهنده مدل؛ هزینه‌ای کم نمی‌شود |
 
 قالب بدنه خطا با فرمت درخواست یکی است (OpenAI، Anthropic یا Gemini) تا SDKها خطا را درست نمایش دهند.
 
-## مدل‌ها و قیمت
+## مدل‌های پرکاربرد
 
-قیمت‌ها به تومان و به ازای یک میلیون توکن است.
+قیمت‌ها به تومان و به ازای یک میلیون توکن است. فهرست کامل ${t(models.length)} مدل، با جست‌وجو و فیلتر، در [صفحه مدل‌ها و قیمت](/ai-api#pricing) است.
 
 | مدل | شناسه | ورودی | خروجی | کانتکست |
 |---|---|---|---|---|
-${models.map((m) => "| " + m.name + " | `" + m.id + "` | " + t(m.inPrice) + " | " + t(m.outPrice) + " | " + t(Math.round(m.context / 1000)) + "K |").join("\n")}
+${chat.slice(0, 30).map((m) => "| " + m.name + " | `" + m.id + "` | " + t(m.inPrice) + " | " + t(m.outPrice) + " | " + t(Math.round(m.context / 1000)) + "K |").join("\n")}
 `;
 }

@@ -6,6 +6,7 @@ import { faDate, faDateTime } from "@/lib/jalali";
 import type { AiState } from "@/lib/types";
 import type { DB } from "../db/client";
 import { aiKbDocs, aiKbs, aiKeys, aiModels, aiProjects, aiSettings, aiUsage } from "../db/schema";
+import { withoutAliases } from "@/lib/openrouter";
 import { tehranStarts } from "./service";
 import { aiUpstream } from "./upstream";
 
@@ -40,7 +41,7 @@ export async function aiState(db: DB, o: { uid: string; admin: boolean }): Promi
   ]);
   const docs = kbs.length ? await db.select().from(aiKbDocs).where(inArray(aiKbDocs.kbId, kbs.map((k) => k.id))).orderBy(asc(aiKbDocs.createdAt)) : [];
   return {
-    models: models.map((m) => ({ id: m.id, name: m.name, vendor: m.vendor, kind: m.kind, inPrice: m.inPrice, outPrice: m.outPrice, unitPrice: m.unitPrice, context: m.context, vision: m.vision, active: m.active, refIn: o.admin ? m.refIn : 0, refOut: o.admin ? m.refOut : 0, upstream: o.admin ? m.upstream : "", costIn: o.admin ? m.costIn : 0, costOut: o.admin ? m.costOut : 0 })),
+    models: (o.admin ? models : withoutAliases(models)).map((m) => ({ id: m.id, name: m.name, vendor: m.vendor, kind: m.kind, inPrice: m.inPrice, outPrice: m.outPrice, unitPrice: m.unitPrice, context: m.context, vision: m.vision, active: m.active, refIn: o.admin ? m.refIn : 0, refOut: o.admin ? m.refOut : 0, upstream: o.admin ? m.upstream : "", costIn: o.admin ? m.costIn : 0, costOut: o.admin ? m.costOut : 0, tools: m.tools, ...(o.admin ? { source: m.source, usd: m.usd, description: m.description } : {}) })),
     keys: keys.map((k) => {
       const s = keySpend.find((x) => x.keyId === k.id);
       return {

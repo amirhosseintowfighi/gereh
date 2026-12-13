@@ -1,12 +1,15 @@
-/* The upstream model provider (OpenAI-compatible, e.g. https://codecraftapi.com/v1).
-   AI_UPSTREAM_URL + AI_UPSTREAM_KEY select the real provider; without a key a deterministic simulator
-   answers (tests, demos, development), streaming included. */
+/* The upstream model provider: OpenRouter (https://openrouter.ai/api/v1) by default, or any other
+   OpenAI-compatible service through AI_UPSTREAM_URL. The key is OPENROUTER_API_KEY (or the older
+   AI_UPSTREAM_KEY) in the server's environment only; it never reaches a browser or the database.
+   Without a key a deterministic simulator answers (tests, demos, development), streaming included. */
 import "server-only";
+import { SITE_URL } from "@/lib/seo";
 import { demoMode, unconfigured } from "../demo";
 import type { OptCall } from "./optimizer/call";
 import { withOptimizer } from "./optimizer/gateway";
 import type { ChatRequest } from "./translate";
 import { contentText } from "./translate";
+import { onOpenRouter, upstreamBase, upstreamKey } from "./provider";
 
 export type Upstream = {
   name: "http" | "sim";
@@ -21,33 +24,66 @@ export type Upstream = {
   form?(path: string, body: FormData, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response>;
 };
 
-/** routing preference (price | throughput | latency) travels upstream in this header */
+const ROUTE_HEADER = () => (process.env.AI_ROUTE_HEADER || "x-route-preference").toLowerCase();
+/** routing preference (price | throughput | latency) travels upstream in this header; on OpenRouter the
+    HTTP upstream moves it into the body as provider.sort */
 export const routeHeaders = (routing: string | null | undefined): Record<string, string> =>
-  routing ? { [(process.env.AI_ROUTE_HEADER || "x-route-preference").toLowerCase()]: routing } : {};
+  routing ? { [ROUTE_HEADER()]: routing } : {};
 
-const base = () => (process.env.AI_UPSTREAM_URL || "https://codecraftapi.com/v1").replace(/\/$/, "");
+export { isOpenRouter, upstreamBase, upstreamKey } from "./provider";
 
 class HttpUpstream implements Upstream {
   readonly name = "http" as const;
+  /** auth plus, on OpenRouter, app attribution (https://openrouter.ai/docs/app-attribution) */
+  private head(extra: Record<string, string>, json: boolean) {
+    const h: Record<string, string> = { ...extra, authorization: "Bearer " + upstreamKey() };
+    if (json) h["content-type"] = "application/json";
+    if (onOpenRouter()) { h["http-referer"] = SITE_URL; h["x-openrouter-title"] = "Gereh"; delete h[ROUTE_HEADER()]; }
+    return h;
+  }
+  /** OpenRouter sorts providers from the body (provider.sort), not from a header */
+  private body<T extends Record<string, unknown>>(b: T, headers: Record<string, string>): T {
+    const sort = headers[ROUTE_HEADER()];
+    if (!sort || !onOpenRouter()) return b;
+    const provider = b.provider && typeof b.provider === "object" ? (b.provider as Record<string, unknown>) : {};
+    return { ...b, provider: { sort, ...provider } };
+  }
   chat(req: ChatRequest, signal?: AbortSignal, headers: Record<string, string> = {}) {
-    return fetch(base() + "/chat/completions", {
+    return fetch(upstreamBase() + "/chat/completions", {
       method: "POST", signal,
-      headers: { ...headers, authorization: "Bearer " + process.env.AI_UPSTREAM_KEY, "content-type": "application/json", accept: req.stream ? "text/event-stream" : "application/json" },
-      body: JSON.stringify(req),
+      headers: { ...this.head(headers, true), accept: req.stream ? "text/event-stream" : "application/json" },
+      body: JSON.stringify(this.body(req as Record<string, unknown>, headers)),
     });
   }
   post(path: string, body: Record<string, unknown>, signal?: AbortSignal, headers: Record<string, string> = {}) {
-    return fetch(base() + "/" + path, { method: "POST", signal, headers: { ...headers, authorization: "Bearer " + process.env.AI_UPSTREAM_KEY, "content-type": "application/json" }, body: JSON.stringify(body) });
+    // OpenRouter generates (and edits) images at /images
+    const at = onOpenRouter() && path === "images/generations" ? "images" : path;
+    return fetch(upstreamBase() + "/" + at, { method: "POST", signal, headers: this.head(headers, true), body: JSON.stringify(this.body(body, headers)) });
   }
-  form(path: string, body: FormData, signal?: AbortSignal, headers: Record<string, string> = {}) {
-    return fetch(base() + "/" + path, { method: "POST", signal, headers: { ...headers, authorization: "Bearer " + process.env.AI_UPSTREAM_KEY }, body });
+  async form(path: string, body: FormData, signal?: AbortSignal, headers: Record<string, string> = {}) {
+    if (onOpenRouter() && path === "images/edits") return this.post("images", await editsAsJson(body), signal, headers);
+    return fetch(upstreamBase() + "/" + path, { method: "POST", signal, headers: this.head(headers, false), body });
   }
   async models() {
-    const res = await fetch(base() + "/models", { headers: { authorization: "Bearer " + process.env.AI_UPSTREAM_KEY }, signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(upstreamBase() + "/models", { headers: this.head({}, false), signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error("upstream /models " + res.status);
     const j = (await res.json()) as { data?: { id: string }[] };
     return (j.data ?? []).filter((m) => typeof m.id === "string");
   }
+}
+
+/** an OpenAI images/edits form → OpenRouter's JSON: the images become input_references (data URLs) */
+export async function editsAsJson(form: FormData): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  const refs: { type: "image_url"; image_url: { url: string } }[] = [];
+  for (const [k, v] of form) {
+    if (v instanceof Blob) {
+      if (k === "image" || k === "image[]") refs.push({ type: "image_url", image_url: { url: "data:" + (v.type || "image/png") + ";base64," + Buffer.from(await v.arrayBuffer()).toString("base64") } });
+      continue; // a mask has no OpenRouter equivalent
+    }
+    out[k] = k === "n" ? Number(v) : v;
+  }
+  return { ...out, input_references: refs };
 }
 
 /** simulator: echoes the last user message; calls the first tool when the message asks for a tool */
@@ -92,7 +128,7 @@ class SimUpstream implements Upstream {
       const tokens = texts.reduce((n, t) => n + Math.ceil(t.length / 3.5), 0);
       return Response.json({ object: "list", model: body.model, data: texts.map((t, index) => ({ object: "embedding", index, embedding: simEmbed(t) })), usage: { prompt_tokens: tokens, total_tokens: tokens } });
     }
-    if (path === "images/generations") return Response.json(simImages(Number(body.n) || 1));
+    if (path === "images/generations" || path === "images") return Response.json(simImages(Number(body.n) || 1));
     if (path === "audio/speech") return new Response(simWav(String(body.input ?? "").length), { headers: { "content-type": "audio/wav" } });
     if (path === "rerank") {
       const q = simEmbed(String(body.query ?? ""));
@@ -148,7 +184,7 @@ function simWav(chars: number) {
 
 let cached: Upstream | null = null, wrapped: Upstream | null = null;
 /** the provider as it is, without the optimizer (the live benchmark sends originals through it) */
-export const rawUpstream = (): Upstream => (cached ??= process.env.AI_UPSTREAM_KEY ? new HttpUpstream() : demoMode() ? new SimUpstream() : unconfigured<Upstream>("سرویس مدل‌های AI"));
+export const rawUpstream = (): Upstream => (cached ??= upstreamKey() ? new HttpUpstream() : demoMode() ? new SimUpstream() : unconfigured<Upstream>("سرویس مدل‌های AI"));
 /** the provider behind the token optimizer: what every call site uses */
 export const aiUpstream = (): Upstream => (wrapped ??= withOptimizer(rawUpstream()));
 /** tests swap the upstream (e.g. a failing or slow one); it is wrapped like the real one */

@@ -840,7 +840,13 @@ export const aiModels = pgTable("ai_models", {
   /** Gereh's own upstream cost, Toman per 1M tokens (0 = unknown); admin analytics only, never shown to customers (0043) */
   costIn: money("cost_in").notNull().default(0),
   costOut: money("cost_out").notNull().default(0),
-});
+  /** "openrouter": imported and kept current by the OpenRouter sync (0048); "manual": added by staff or the seed */
+  source: text("source", { enum: ["manual", "openrouter"] }).notNull().default("manual"),
+  description: text("description").notNull().default(""),
+  /** OpenRouter's own prices in USD (see OrUsd in src/lib/openrouter.ts); the Toman prices are derived from them */
+  usd: jsonb("usd").$type<import("@/lib/openrouter").OrUsd | null>(),
+  syncedAt: ts("synced_at"),
+}, (t) => [index("ai_models_source_ix").on(t.source)]);
 
 export const aiKeys = pgTable("ai_keys", {
   id: text("id").primaryKey(),

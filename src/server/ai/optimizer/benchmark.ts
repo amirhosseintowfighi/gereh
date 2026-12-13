@@ -19,6 +19,7 @@ import { optimizerSettings } from "./config";
 import { prepare, transport } from "./gateway";
 import { normDigits } from "./analyzer";
 import { offlineOne, type Fixture, type OfflineResult } from "./offline";
+import { aiConfig } from "../openrouter";
 import { terms } from "./markdown";
 
 export type { Fixture, OfflineResult };
@@ -104,7 +105,7 @@ export function compareAnswers(kind: string, expect: string[], a: ChatResult, b:
 export async function liveBenchmark(db: DB, o: { model: LiveModel; budgetUsd: number; judge?: boolean; fixtures?: Fixture[]; onProgress?: (r: LiveResult) => Promise<void> }): Promise<LiveReport> {
   const s = await optimizerSettings(db);
   const budget = Math.max(0, Math.min(o.budgetUsd, s.benchMaxUsd));
-  const { p, basis } = usdPrices(o.model, s.usdToman);
+  const { p, basis } = usdPrices(o.model, s.usdToman || (await aiConfig(db)).usdRate);
   const fixtures = o.fixtures ?? loadFixtures();
   const upstreamModel = o.model.upstream || o.model.id;
   const out: LiveResult[] = [];

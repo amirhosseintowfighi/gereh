@@ -146,14 +146,31 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
-export type Opt = string | { value: string; label: string };
+/** group: options with the same group render under one <optgroup> (in the order the groups first appear) */
+export type Opt = string | { value: string; label: string; group?: string };
+const optionEl = (o: Opt) => typeof o === "string"
+  ? <option key={o} value={o} className="bg-[#0d1018]">{o}</option>
+  : <option key={o.value} value={o.value} className="bg-[#0d1018]">{o.label}</option>;
+/** consecutive runs are not required: every group collects its options where it first appears */
+function groupsOf(options: Opt[]): [string, Opt[]][] {
+  const out: [string, Opt[]][] = [];
+  const at = new Map<string, number>();
+  for (const o of options) {
+    const g = typeof o === "string" ? "" : o.group ?? "";
+    if (!g) { out.push(["", [o]]); continue; }
+    if (!at.has(g)) { at.set(g, out.length); out.push([g, []]); }
+    out[at.get(g)!][1].push(o);
+  }
+  return out;
+}
+
 export function Select({ value, onChange, options, className = "", ltr = false, label }: { value: string; onChange: (v: string) => void; options: Opt[]; className?: string; ltr?: boolean; label?: string }) {
   return (
     <div className={"relative max-w-full " + className}>
       <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={INPUT + " appearance-none " + (ltr ? "ltr text-start ps-9" : "pe-9")}>
-        {options.map((o) => typeof o === "string"
-          ? <option key={o} value={o} className="bg-[#0d1018]">{o}</option>
-          : <option key={o.value} value={o.value} className="bg-[#0d1018]">{o.label}</option>)}
+        {groupsOf(options).map(([group, opts]) => group
+          ? <optgroup key={group} label={group} className="bg-[#0d1018]">{opts.map(optionEl)}</optgroup>
+          : opts.map(optionEl))}
       </select>
       <Icon name="chevron-down" size={16} className="absolute end-3 top-1/2 -translate-y-1/2 text-white/55 pointer-events-none" />
     </div>

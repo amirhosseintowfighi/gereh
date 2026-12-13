@@ -2,6 +2,9 @@ import "server-only";
 import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { AI_DISCOUNT, AI_KINDS, isPriced, rulePrice } from "@/lib/ai";
+import { OR_ID_RE } from "@/lib/openrouter";
+import { aiConfig, repriceFromUsd, saveAiConfig, setModelsActive, syncOpenRouter } from "../ai/openrouter";
+import { onOpenRouter, upstreamBase, upstreamKey } from "../ai/provider";
 import { createKey, resolveModel, runChat, syncUpstreamModels } from "../ai/service";
 import { OptCall } from "../ai/optimizer/call";
 import { aiUpstream } from "../ai/upstream";
@@ -9,7 +12,7 @@ import { actor, method, needStaff, needUser } from "../ctx";
 import { aiKeys, aiModels, aiProjects } from "../db/schema";
 import { fail, logActivity, logAudit } from "../util";
 
-const modelId = z.string().trim().regex(/^[\w.:/@-]{2,80}$/);
+const modelId = z.string().trim().regex(OR_ID_RE);
 const keyFields = z.object({
   name: z.string().trim().min(2).max(40),
   models: z.array(modelId).max(100),
@@ -114,10 +117,40 @@ export const aiMethods = {
     await logAudit(ctx.db, actor(ctx), "افزودن مدل هوش مصنوعی", m.id, ctx.ip);
   }),
 
-  /** imports models the upstream lists but the catalog lacks (inactive until priced) */
+  /** OpenRouter: imports every model and refreshes prices (see src/server/ai/openrouter.ts). Another upstream:
+      adds the models it lists that the catalog lacks (inactive until priced). */
   "ai.adminSync": method(z.tuple([]), async (ctx) => {
     needStaff(ctx, "ai");
-    try { return await syncUpstreamModels(ctx.db); } catch (e) { fail("دریافت فهرست مدل‌ها از سرویس‌دهنده ناموفق بود: " + (e as Error).message, 502); }
+    try {
+      if (onOpenRouter()) {
+        const r = await syncOpenRouter(ctx.db);
+        await logAudit(ctx.db, actor(ctx), "همگام‌سازی مدل‌ها با OpenRouter", r.total + " مدل، " + r.added + " جدید، " + r.removed + " حذف‌شده", ctx.ip);
+        return { total: r.total, added: r.added, updated: r.updated, removed: r.removed };
+      }
+      return { ...(await syncUpstreamModels(ctx.db)), updated: 0, removed: 0 };
+    } catch (e) { fail("دریافت فهرست مدل‌ها از سرویس‌دهنده ناموفق بود: " + (e as Error).message, 502); }
+  }),
+
+  /** dollar rate and markup; changing either reprices every OpenRouter model from its stored USD price */
+  "ai.adminConfig": method(z.tuple([]), async (ctx) => {
+    needStaff(ctx, "ai");
+    return { ...(await aiConfig(ctx.db)), openRouter: onOpenRouter(), keySet: !!upstreamKey(), base: upstreamBase() };
+  }),
+  "ai.adminSaveConfig": method(z.tuple([z.object({ usdRate: z.number().int().min(10_000).max(100_000_000), markup: z.number().min(0).max(300), autoSync: z.boolean() })]), async (ctx, [c]) => {
+    needStaff(ctx, "ai");
+    const before = await aiConfig(ctx.db);
+    const next = await saveAiConfig(ctx.db, c);
+    const repriced = before.usdRate !== next.usdRate || before.markup !== next.markup ? await repriceFromUsd(ctx.db, next) : 0;
+    await logAudit(ctx.db, actor(ctx), "تنظیم قیمت‌گذاری هوش مصنوعی", "دلار " + next.usdRate + " تومان، سود " + next.markup + "٪، همگام‌سازی خودکار " + (next.autoSync ? "روشن" : "خاموش") + (repriced ? "، " + repriced + " مدل بازقیمت‌گذاری شد" : ""), ctx.ip);
+    return repriced;
+  }),
+
+  /** switches many models on or off (search results, a vendor); models without a price stay off */
+  "ai.adminBulkActive": method(z.tuple([z.array(modelId).min(1).max(2000), z.boolean()]), async (ctx, [ids, on]) => {
+    needStaff(ctx, "ai");
+    const n = await setModelsActive(ctx.db, ids, on);
+    await logAudit(ctx.db, actor(ctx), (on ? "فعال‌سازی" : "غیرفعال‌سازی") + " گروهی مدل‌های هوش مصنوعی", n + " مدل", ctx.ip);
+    return n;
   }),
 
   /** reprices every model that has a competitor reference: reference (or market average) minus the discount */
@@ -148,5 +181,5 @@ export const aiMethods = {
     } catch (e) { return { ok: false, ms: Date.now() - t0, detail: (e as Error).message }; }
   }),
 
-  "ai.adminDefaults": method(z.tuple([]), async (ctx) => { needStaff(ctx, "ai"); return { discount: AI_DISCOUNT, upstream: aiUpstream().name }; }),
+  "ai.adminDefaults": method(z.tuple([]), async (ctx) => { needStaff(ctx, "ai"); return { discount: AI_DISCOUNT, upstream: aiUpstream().name, openRouter: onOpenRouter() }; }),
 };

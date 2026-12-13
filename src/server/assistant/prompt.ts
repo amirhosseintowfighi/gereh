@@ -37,7 +37,7 @@ const isRefused = (id: string) => (refused.get(id) ?? 0) > Date.now();
     the catalog priced at or below the median, since every turn is several metered calls), then the rest */
 export async function assistantModels(db: DB, max = 4): Promise<ResolvedModel[]> {
   const out: ResolvedModel[] = [];
-  const add = (m: ResolvedModel | null | undefined) => { if (m && usable(m) && !isRefused(m.id) && !out.some((x) => x.id === m.id)) out.push(m); };
+  const add = (m: ResolvedModel | null | undefined) => { if (m && usable(m) && !isRefused(m.id) && !out.some((x) => x.id === m.id || (x.upstream || x.id) === (m.upstream || m.id))) out.push(m); };
   for (const id of [process.env.ASSISTANT_MODEL, (await assistantSettings(db)).model]) {
     if (!id) continue;
     const m = await resolveModel(db, id, [], "chat");

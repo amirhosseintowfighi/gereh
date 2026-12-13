@@ -8,7 +8,7 @@
 #   gereh env                                  edit settings (/opt/gereh/shared/.env) and restart
 #   gereh ssl                                  (re)issue the Let's Encrypt certificate
 #   gereh ai-domain [api.gereh.dev]            serve the AI API on its own host name (Nginx + SSL)
-#   gereh ai-key                               set the upstream AI provider key (asked hidden, never echoed)
+#   gereh ai-key                               set the OpenRouter key of the AI API (asked hidden, never echoed)
 #   gereh doctor                               diagnose a site that does not load correctly
 #   gereh jobs                                 the background queue: what waits, what runs, recent failures
 #   gereh version
@@ -322,14 +322,16 @@ NGINX
 cmd_ai_key() {
   need_root
   local key
-  read -r -s -p "کلید API سرویس‌دهنده (نمایش داده نمی‌شود): " key; echo
+  read -r -s -p "کلید API اوپن‌روتر (openrouter.ai › Keys؛ نمایش داده نمی‌شود): " key; echo
   [[ -n $key ]] || die "کلیدی وارد نشد."
   [[ $key =~ ^[A-Za-z0-9._:-]+$ ]] || die "کلید نویسه نامعتبر دارد."
-  set_env AI_UPSTREAM_KEY "$key"
-  grep -qE '^AI_UPSTREAM_URL=' "$SHARED/.env" || set_env AI_UPSTREAM_URL "https://codecraftapi.com/v1"
+  [[ $key == sk-or-* ]] || warn "کلید OpenRouter معمولاً با sk-or- شروع می‌شود؛ اگر سرویس‌دهنده دیگری دارید AI_UPSTREAM_URL را هم تنظیم کنید."
+  set_env OPENROUTER_API_KEY "$key"
+  # the older provider's settings would take precedence over OpenRouter: comment them out
+  [[ $key == sk-or-* ]] && sed -i -E 's|^(AI_UPSTREAM_URL=.*codecraftapi.*)$|# \1|; s|^(AI_UPSTREAM_KEY=.*)$|# \1|' "$SHARED/.env"
   unset key
   systemctl restart "$SERVICE"
-  health 60 && say "کلید ذخیره شد. در پنل مدیریت › API هوش مصنوعی «همگام‌سازی» و «تست اتصال» را بزنید."
+  health 60 && say "کلید ذخیره شد. در پنل مدیریت › API هوش مصنوعی «همگام‌سازی همین حالا» و «تست اتصال» را بزنید."
 }
 
 # ---------- diagnostics ----------

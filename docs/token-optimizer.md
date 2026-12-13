@@ -142,15 +142,15 @@ Environment (see `.env.example`):
 | `AI_OPTIMIZER` | on | `0` disables everything — the rollback switch |
 | `AI_OPT_CACHE_CONTROL` | `auto` | `auto` (OpenRouter only) / `on` / `off` |
 | `AI_OPT_BUDGET_MS` | 50 | time budget of the optimization per request |
-| `AI_USD_TOMAN` | — | Toman per USD for `usage.cost` |
+| `AI_USD_TOMAN` | — | Toman per USD for `usage.cost` (unset: the AI pricing rate, default 310,000) |
 | `AI_OPT_BENCH_MAX_USD` | 5 | cap of one live benchmark run |
 | `AI_OPT_TRANSLATE_URL`, `_KEY`, `_MIN_SAVING` (300), `_MIN_CONFIDENCE` (0.8), `_TIMEOUT_MS` (1500), `_LATEST` | — | translation adapter |
 
 Admin overrides (admin › API هوش مصنوعی › «بهینه‌ساز توکن», stored in `kv["ai_optimizer"]`): the master switch
 (can only turn off), per-feature policy (enabled, level, recent turns, input budget, cache, translate), model
 prefix and plan overrides (via the RPC), cache_control mode, family overrides, the USD rate and the benchmark
-cap. OpenRouter is supported by setting `AI_UPSTREAM_URL=https://openrouter.ai/api/v1` and the catalog's
-`upstream` ids (e.g. `anthropic/…`).
+cap. The upstream is OpenRouter by default (`OPENROUTER_API_KEY`); catalog rows carry OpenRouter ids
+(`anthropic/…`), see `src/server/ai/openrouter.ts`.
 
 ## API
 

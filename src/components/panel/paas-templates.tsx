@@ -1,4 +1,5 @@
 "use client";
+import { modelOptions } from "@/lib/ai";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -132,7 +133,7 @@ function Create({ t, onClose }: { t: PaasTemplate; onClose: () => void }) {
         {(t.inputs ?? []).map((i) => (
           <Field key={i.key} label={i.label + (i.required ? "" : " (اختیاری)")} hint={i.hint}>
             {i.options ? <Select label={i.label} value={inputs[i.key] ?? ""} onChange={(v) => setInputs({ ...inputs, [i.key]: v })} options={i.options} />
-              : i.kind === "model" && llm.mode === "gereh" && chatModels.length ? <Select label={i.label} ltr value={inputs[i.key] ?? ""} onChange={(v) => setInputs({ ...inputs, [i.key]: v })} options={[{ value: "", label: "انتخاب مدل…" }, ...chatModels.map((m) => ({ value: m.id, label: m.name + " · " + m.id }))]} />
+              : i.kind === "model" && llm.mode === "gereh" && chatModels.length ? <Select label={i.label} ltr value={inputs[i.key] ?? ""} onChange={(v) => setInputs({ ...inputs, [i.key]: v })} options={[{ value: "", label: "انتخاب مدل…" }, ...modelOptions(chatModels, { id: true })]} />
               : <input dir="ltr" type={i.secret ? "password" : "text"} autoComplete="off" value={inputs[i.key] ?? ""} placeholder={i.placeholder ?? (i.kind === "model" ? "model-id" : "")} onChange={(e) => setInputs({ ...inputs, [i.key]: e.target.value })} className={INPUT + " font-mono text-start"} />}
           </Field>
         ))}
