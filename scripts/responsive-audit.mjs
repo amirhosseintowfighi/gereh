@@ -53,7 +53,7 @@ const PANEL = (ids) => [
   "/panel/servers/" + ids.server + "/console", "/panel/storage", "/panel/storage/" + ids.bucket, "/panel/tickets", "/panel/tickets/" + ids.ticket, "/panel/wordpress",
 ];
 const ADMIN = (ids) => [
-  "/admin", "/admin/ai", "/admin/announcements", "/admin/audit", "/admin/billing", "/admin/blog", "/admin/chats", "/admin/coupons", "/admin/devops",
+  "/admin", "/admin/ai", "/admin/announcements", "/admin/audit", "/admin/campaigns", "/admin/kyc", "/admin/billing", "/admin/blog", "/admin/chats", "/admin/coupons", "/admin/devops",
   "/admin/domains", "/admin/geo", "/admin/infra", "/admin/inquiry", "/admin/mail", "/admin/monitor", "/admin/orders", "/admin/paas", "/admin/products", "/admin/reports", "/admin/services",
   "/admin/settings", "/admin/status", "/admin/storage", "/admin/tickets", "/admin/tickets/" + ids.ticket, "/admin/users", "/admin/users/" + ids.user, "/admin/virtualizor", "/admin/vps-billing",
 ];

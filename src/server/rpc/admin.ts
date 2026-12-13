@@ -1,5 +1,6 @@
 import "server-only";
 import { otpyKey, OtpyError, otpyUsage } from "../sms/otpy";
+import { listKycFiles } from "../kyc";
 import { SERVICES, type ServiceId } from "@/lib/services";
 import { credsView, loadPayCreds, PAY_GATEWAYS, savePayCred } from "../pay/creds";
 import { and, count, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
@@ -61,6 +62,33 @@ export const adminRpc = {
     if (changed.status === "suspended") await ctx.db.delete(sessions).where(eq(sessions.userId, uid));
     await staffAudit(ctx.db, ctx, "ویرایش کاربر " + Object.entries(changed).map(([k, v]) => k + "=" + v).join(","), uid, { entity: "user", reason: reason?.trim(), before: Object.fromEntries(Object.keys(changed).map((k) => [k, prev![k as keyof typeof prev]])), after: changed });
     return { changed: true };
+  }),
+
+  /** the identity documents a customer uploaded, newest first (viewing each file is audited by its route) */
+  "admin.kycDocs": method(z.tuple([id]), async (ctx, [uid]) => {
+    needPerm(ctx, "users:pii");
+    const [u] = await ctx.db.select({ kyc: users.kyc }).from(users).where(and(eq(users.id, uid), eq(users.role, "user")));
+    if (!u) fail("کاربر پیدا نشد.", 404);
+    const files = await listKycFiles(uid);
+    return { kyc: u!.kyc, files: files.map((f) => ({ name: f.name, type: f.type, size: f.size, at: faDateTime(f.uploadedAt), url: "/api/admin/kyc/" + encodeURIComponent(uid) + "/" + f.name })) };
+  }),
+  /** approve, or reject with the reason the customer is told (they can upload again) */
+  "admin.kycDecision": method(z.tuple([id, z.enum(["approve", "reject"]), z.string().trim().max(500).optional()]), async (ctx, [uid, decision, raw]) => {
+    needPerm(ctx, "users:manage");
+    needPerm(ctx, "users:pii");
+    const reason = decision === "reject" ? needReason(raw) : "";
+    const [prev] = await ctx.db.select({ kyc: users.kyc, email: users.email, name: users.name }).from(users).where(and(eq(users.id, uid), eq(users.role, "user")));
+    if (!prev) fail("کاربر پیدا نشد.", 404);
+    const next = decision === "approve" ? "verified" : "none";
+    if (prev!.kyc === next) fail(next === "verified" ? "هویت این مشتری قبلاً تأیید شده است." : "مدرکی منتظر بررسی نیست.");
+    const [u] = await ctx.db.update(users).set({ kyc: next }).where(and(eq(users.id, uid), eq(users.kyc, prev!.kyc))).returning({ id: users.id });
+    if (!u) fail("این حساب هم‌زمان توسط مدیر دیگری تغییر کرد؛ صفحه را تازه کنید.", 409);
+    if (decision === "approve") await notify(ctx.db, uid, "fingerprint", "احراز هویت شما تأیید شد");
+    else {
+      await notify(ctx.db, uid, "fingerprint", "مدرک احراز هویت شما تأیید نشد: " + reason + " — لطفاً مدرک درست را دوباره بارگذاری کنید.");
+      await enqueue(ctx.db, "notify.send", { userId: uid, kind: "security", subject: "احراز هویت تأیید نشد", text: "سلام " + prev!.name + "،\nمدرک احراز هویت شما تأیید نشد.\nدلیل: " + reason + "\n\nمدرک درست را از پنل › تنظیمات حساب › احراز هویت دوباره بارگذاری کنید." });
+    }
+    await staffAudit(ctx.db, ctx, decision === "approve" ? "تأیید احراز هویت" : "رد احراز هویت", uid, { entity: "user", reason, before: { kyc: prev!.kyc }, after: { kyc: next } });
   }),
 
   /** manual wallet correction: its own permission, a reason, and an idempotency key (a double click credits once) */

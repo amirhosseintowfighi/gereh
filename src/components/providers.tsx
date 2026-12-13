@@ -200,7 +200,8 @@ function CartDrawer({ cart, onClose }: { cart: CartItem[]; onClose: () => void }
   const db = useDB();
   const [done, setDone] = useState<string | false>(false);
   const ref = useDialog(true, onClose);
-  const [code, setCode] = useState("");
+  // a campaign link (/c/…) leaves its discount code in a cookie; the cart fills it in
+  const [code, setCode] = useState(() => (typeof document === "undefined" ? "" : decodeURIComponent(/(?:^|; )gereh_coupon=([A-Z0-9]{3,20})/.exec(document.cookie)?.[1] ?? "")));
   const [applied, setApplied] = useState<CouponRule | null>(null);
   const [codeErr, setCodeErr] = useState("");
   const [checking, setChecking] = useState(false);

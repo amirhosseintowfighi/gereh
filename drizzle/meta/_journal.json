@@ -316,6 +316,13 @@
       "when": 1791600046000,
       "tag": "0046_admin_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1791600047000,
+      "tag": "0047_campaigns",
+      "breakpoints": true
     }
   ]
 }

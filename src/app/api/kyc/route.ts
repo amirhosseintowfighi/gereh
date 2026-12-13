@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { rateLimit } from "@/server/auth";
 import { context, needUser } from "@/server/ctx";
+import { kycDir } from "@/server/kyc";
 import { users } from "@/server/db/schema";
 import { errorResponse, sameOrigin } from "@/server/http";
 import { fail, logActivity } from "@/server/util";
@@ -30,7 +31,7 @@ export async function POST(req: Request) {
     if (f.size > 5 * 1024 * 1024) fail("حجم فایل باید کمتر از ۵ مگابایت باشد.");
     const buf = Buffer.from(await f.arrayBuffer());
     if (!MAGIC[ext].every((b, i) => buf[i] === b)) fail("محتوای فایل با نوع آن هم‌خوانی ندارد.");
-    const dir = path.join(process.env.KYC_DIR || path.join(/* turbopackIgnore: true */ process.cwd(), ".data", "kyc"), a.uid);
+    const dir = kycDir(a.uid);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, Date.now() + "-" + randomBytes(6).toString("hex") + "." + ext), buf, { mode: 0o600 });
     await ctx.db.update(users).set({ kyc: "pending" }).where(eq(users.id, a.uid));

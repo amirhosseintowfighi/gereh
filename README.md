@@ -60,6 +60,8 @@ integrations/           terraform-provider-gereh (Go)
 
 **Staff roles.** One table in `src/lib/rbac.ts` drives both the server checks (`needPerm` in `src/server/ctx.ts`) and the admin menu. Each area has a `view` and a `manage` level, and a few dangerous actions are separate permissions (customer contact details, impersonation, 2FA reset, deleting a customer's server, refunds, manual wallet/payment corrections). Roles: `owner` (everything), `ops` (service operations), `support`, `finance`, `sales` and `viewer` (read-only analyst, contact details masked). The admin state (`/api/state?scope=admin`) carries only what the role may see. The full matrix is in [`docs/ADMIN-RBAC.md`](docs/ADMIN-RBAC.md) and on the admin page «نقش و دسترسی من». Staff can impersonate a customer, and the audit log records both identities.
 
+**Identity verification.** Customers upload documents from the panel (`POST /api/kyc`; stored outside the web root in `KYC_DIR`, type checked by magic number). Admin › «احراز هویت» lists customers waiting for review with a count in the menu; staff with `users:pii` see the documents (zoom, rotate, PDF inline) through `/api/admin/kyc/<uid>/<file>`, every view is audited, and they approve or reject with a reason the customer receives by notification and email. The same review sits on each customer's page.
+
 **Audit log.** Staff actions go to the `audit` table with who (name and id), when, the target, the reason, non-secret before/after values, the result and a request id. A database trigger makes the table append-only (`drizzle/0046_admin_audit.sql`). Wallet corrections and manual invoices take an idempotency key, so a double submit applies once.
 
 **Teams.** Customers invite colleagues with the role `admin`, `tech` or `billing`. Members work in the owner's account, and their role is enforced on every RPC call.
@@ -95,6 +97,17 @@ integrations/           terraform-provider-gereh (Go)
   - creating a project from a won lead;
   - editing milestones, posting progress reports the customer sees and is emailed, and issuing one-off invoices.
 - **Customer panel `/panel/devops`:** projects with milestones, monthly hours used, the next invoice date and progress reports. Retainer invoices are issued daily by the worker (`devops.billing`); each billing period is claimed atomically, so it is never billed twice.
+
+## Campaigns and customer messages
+
+Admin › «کمپین‌ها و پیام‌ها» (`/admin/campaigns`, permission area `announcements`: owner and sales):
+
+- **Audiences:** all customers, with or without an active service, new or old (by days since sign-up), services ending within N days, suspended or expired services, low wallet balance, unpaid invoices, buyers, never bought, no purchase in N days, holders of one service type, or a pasted list. Staff and suspended accounts are never included. The composer counts the group live, per channel, and how many switched that channel off.
+- **Channels:** panel notification, email, SMS (Kavenegar) and Telegram/Bale. News and offers follow the customer's «اخبار و پیشنهادها» switches and every such email has an unsubscribe link (`/unsub/<token>`); alerts follow «سرویس‌ها». Placeholders: `{name}`, `{balance}`, `{code}`, `{discount}`, `{link}`.
+- **Sending:** test to yourself, send now or schedule (Jalali date and Tehran time), cancel. The worker sends in batches of 100 (`campaign.send`); one `campaign_recipients` row per customer is written first, so a retried batch never messages anyone twice.
+- **Discounts and links:** a campaign can make its own coupon. Its tracked link `/c/<slug>` (each recipient gets `?r=<token>`) counts clicks and unique visitors, remembers the campaign for 30 days and fills the code into the cart. Sign-ups and orders from that browser, or with the campaign's code, are tagged with the campaign (`users.campaign_id`, `invoices.campaign_id`). A «فقط لینک ردیابی» campaign is a link alone, for Instagram, ads or partners.
+- **Results:** clicks, recipients who clicked, sign-ups, orders, direct revenue (tagged orders, net of VAT), influenced revenue (recipients' purchases within the attribution window, 7 days by default), coupon uses, daily clicks and revenue.
+- **Automatic alerts** (job `campaign.alerts`, hourly; off until switched on): a service (monthly server, hosting, domain, Geo DNS) ending in N days, each step once; and a wallet below a set amount for customers with an active service, once until it is topped up again.
 
 ## Telegram and Bale bots
 

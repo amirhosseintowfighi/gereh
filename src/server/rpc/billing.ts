@@ -1,4 +1,5 @@
 import "server-only";
+import { orderCampaign } from "../campaigns";
 import { alertStaff } from "../bots/staff";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -26,10 +27,10 @@ export async function catalog(db: DB | Tx): Promise<CatalogView> {
 }
 
 /** issues an invoice; `fulfil` says what to activate or extend once it is paid */
-export async function createInvoice(db: DB | Tx, userId: string, items: { desc: string; amount: number }[], opts: { dueDays?: number; fulfil?: FulfilItem[]; coupon?: string | null } = {}) {
+export async function createInvoice(db: DB | Tx, userId: string, items: { desc: string; amount: number }[], opts: { dueDays?: number; fulfil?: FulfilItem[]; coupon?: string | null; campaignId?: string | null } = {}) {
   const id = await nextId(db, "INV", 14200);
   const tax = (await getSettings(db as DB)).tax;
-  await db.insert(invoices).values({ id, userId, status: "unpaid", taxRate: tax, fulfil: opts.fulfil ?? [], coupon: opts.coupon ?? null, dueAt: new Date(Date.now() + (opts.dueDays ?? 7) * 86400_000) });
+  await db.insert(invoices).values({ id, userId, status: "unpaid", taxRate: tax, fulfil: opts.fulfil ?? [], coupon: opts.coupon ?? null, campaignId: opts.campaignId ?? null, dueAt: new Date(Date.now() + (opts.dueDays ?? 7) * 86400_000) });
   if (items.length) await db.insert(invoiceItems).values(items.map((i) => ({ invoiceId: id, desc: i.desc, amount: i.amount })));
   await notify(db, userId, "file-search", "صورتحساب " + id + " صادر شد");
   return id;
@@ -258,15 +259,17 @@ export const billingRpc = {
     return ctx.db.transaction(async (tx) => {
       const items = priced.map((p) => ({ desc: p.title + (p.meta ? "، " + p.meta : ""), amount: p.base }));
       const subtotal = items.reduce((s, i) => s + i.amount, 0);
-      let code: string | null = null;
+      let code: string | null = null, couponId: string | null = null;
       if (coupon) {
         const c = await couponRule(tx, coupon, true);
         const discount = couponDiscount({ code: c.code, type: c.type, value: c.value }, subtotal);
         if (discount) items.push({ desc: "کد تخفیف " + c.code, amount: -discount });
         await tx.update(coupons).set({ used: sql`${coupons.used} + 1` }).where(eq(coupons.id, c.id));
-        code = c.code;
+        code = c.code; couponId = c.id;
       }
-      const id = await createInvoice(tx, a.uid, items, { dueDays: 3, coupon: code, fulfil: skus.map((sku) => ({ type: "order" as const, sku })) });
+      // the campaign it came from: its discount code, else its link (admin › کمپین‌ها)
+      const campaignId = await orderCampaign(tx, couponId);
+      const id = await createInvoice(tx, a.uid, items, { dueDays: 3, coupon: code, campaignId, fulfil: skus.map((sku) => ({ type: "order" as const, sku })) });
       const inv = await loadInvoice(tx, id);
       return { id, userId: a.uid, date: "", due: "", status: "unpaid", items: inv!.items.map((i) => ({ desc: i.desc, amount: i.amount })), tax: inv!.taxRate, official: null, paidAt: "" };
     });
