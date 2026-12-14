@@ -7,6 +7,8 @@ import type { DB } from "../db/client";
 import { schedules } from "../db/schema";
 import { claim, complete, enqueue, heartbeat, openPayload, redact, retry, secretValues, type JobType } from "../jobs";
 import { sweepRateLimits } from "../auth";
+import { aiConfig, syncOpenRouter } from "../ai/openrouter";
+import { onOpenRouter } from "../ai/provider";
 import { hourly, overdue, reminders, renewals } from "./billing";
 import { collectUsage, notifySend, purgeOld, reconcile, ticketSla, usageAlerts } from "./ops";
 import { settleAi } from "../ai/service";
@@ -87,6 +89,8 @@ const handlers: Record<JobType, Handler> = {
   "domains.alerts": (db) => domainAlertsJob(db),
   "campaign.send": (db, p) => sendBatch(db, String(p.id), Number(p.at) || undefined),
   "campaign.alerts": async (db) => { await autoAlerts(db); },
+  // the AI catalog follows OpenRouter's models and prices (only when the upstream is OpenRouter and the admin left it on)
+  "ai.sync": async (db) => { if (onOpenRouter() && (await aiConfig(db)).autoSync) await syncOpenRouter(db); },
   "vps.billing": (db) => vpsBilling(db),
   "vps.snapshots": (db) => vpsSnapshots(db),
   "builder.watch": (db, p) => builderWatch(db, p as never),
@@ -113,7 +117,7 @@ export const SCHEDULE: [JobType, number][] = [
   ["dbaas.expire", 5],
   ["storage.billing", 60], ["storage.collect", 60],
   ["mail.billing", 60], ["mail.dns", 60], ["mail.daily", 24 * 60],
-  ["domains.alerts", 60], ["campaign.alerts", 60],
+  ["domains.alerts", 60], ["campaign.alerts", 60], ["ai.sync", 6 * 60],
   ["vps.billing", 60], ["vps.snapshots", 15],
   ["builder.maintain", 5],
   ["advisor.weekly", 7 * 24 * 60],

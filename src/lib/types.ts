@@ -102,7 +102,11 @@ export type InquiryState = {
 };
 export type AiModelRow = { id: string; name: string; vendor: string; inPrice: number; outPrice: number; context: number; vision: boolean; active: boolean; refIn: number; refOut: number; upstream: string; kind: "chat" | "embedding" | "image" | "tts" | "stt" | "rerank"; unitPrice: number;
   /** Gereh's upstream cost per 1M tokens (staff only; 0 for customers and when unknown) */
-  costIn: number; costOut: number };
+  costIn: number; costOut: number;
+  /** accepts tools (function calling) */
+  tools: boolean;
+  /** staff only: "openrouter" rows follow OpenRouter's catalog; usd = OpenRouter's own price; description in English */
+  source?: "manual" | "openrouter"; usd?: import("./openrouter").OrUsd | null; description?: string };
 export type AiKeyRow = {
   id: string; name: string; prefix: string; models: string[]; dailyCap: number; monthlyCap: number; rpm: number; status: "active" | "disabled" | "revoked"; expires: string; lastUsed: string; created: string; spentToday: number; spentMonth: number;
   /** days until expiry (0 = never) */
@@ -116,6 +120,13 @@ type AiAgg = { count: number; spend: number; inTokens: number; outTokens: number
 export type AiReport = { days: number; daily: (AiAgg & { day: string; label: string })[]; byModel: (AiAgg & { model: string })[]; byKey: (AiAgg & { keyId: string; keyName: string })[]; byProject: (AiAgg & { projectId: string; name: string })[] };
 export type AiProjectRow = { id: string; name: string; monthlyLimit: number; spentMonth: number; keys: number };
 export type AiKbRow = { id: string; name: string; model: string; chunks: number; chars: number; docs: { id: string; name: string; mime: string; chars: number; chunks: number; charged: number; at: string }[] };
+/** admin view of the AI pricing (src/server/ai/openrouter.ts) */
+export type AiAdminConfig = {
+  usdRate: number; markup: number; autoSync: boolean;
+  lastSync?: { at: string; total: number; added: number; updated: number; removed: number; aliases: number; skipped: number; error?: string };
+  /** the upstream URL is OpenRouter's; keySet: OPENROUTER_API_KEY (or AI_UPSTREAM_KEY) is set on the server */
+  openRouter: boolean; keySet: boolean; base: string;
+};
 export type AiState = {
   models: AiModelRow[]; keys: AiKeyRow[];
   usage: { id: string; userId: string; keyName: string; model: string; format: string; stream: boolean; status: string; inTokens: number; outTokens: number; units: number; finish: string; charged: number; estimated: boolean; latencyMs: number; error: string; at: string }[];

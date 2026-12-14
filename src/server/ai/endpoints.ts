@@ -5,10 +5,21 @@
 import "server-only";
 import { estimateTokens, kindCost, type AiKind } from "@/lib/ai";
 import type { DB } from "../db/client";
-import { aiErr, openMeter, resolveModel, upstreamError, type AiError, type Caller, type Close, type Format, type ResolvedModel } from "./service";
+import { aiErr, openMeter, resolveModel, scrubBody, upstreamError, type AiError, type Caller, type Close, type Format, type ResolvedModel } from "./service";
+import { chargeOfUsd } from "./openrouter";
 import { aiUpstream, routeHeaders, type Upstream } from "./upstream";
 
 type J = Record<string, unknown>;
+/** usd: the provider's charge for the request (usage.cost), when it reported one */
+type Bill = Close & { usd?: number };
+/** usage.cost (USD) of an upstream JSON answer */
+const usdOf = (j: J) => { const c = (j.usage as J | undefined)?.cost; return typeof c === "number" && Number.isFinite(c) && c > 0 ? c : undefined; };
+/** the answer as the customer gets it: the provider's cost stays with Gereh */
+function publicJson(j: J): J {
+  if (!j.usage || typeof j.usage !== "object") return j;
+  const { cost: _c, cost_details: _d, is_byok: _b, ...usage } = j.usage as J;
+  return { ...j, usage };
+}
 export type Out = Response | AiError;
 const bad = (message: string) => aiErr(400, "invalid_request", message);
 const isErr = (x: unknown): x is AiError => !!x && typeof x === "object" && "http" in x && "code" in x;
@@ -24,7 +35,7 @@ function upstream(): Up | AiError {
 async function metered(db: DB, o: {
   caller: Caller; model: ResolvedModel; format: Format; reserve: number;
   send: (up: Up, upstreamModel: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Response>;
-  settle: (res: Response) => Promise<{ out: Response; bill: Close }>;
+  settle: (res: Response) => Promise<{ out: Response; bill: Bill }>;
 }): Promise<Out> {
   const up = upstream();
   if (isErr(up)) return up;
@@ -42,12 +53,15 @@ async function metered(db: DB, o: {
     await meter.close("error", { error: "upstream " + res.status + " " + detail });
     return upstreamError(res.status, detail);
   }
-  let settled: { out: Response; bill: Close };
+  let settled: { out: Response; bill: Bill };
   try { settled = await o.settle(res); } catch (e) {
     await meter.close("error", { error: "bad upstream body: " + (e as Error).message });
     return aiErr(502, "upstream_error", "پاسخ نامعتبر از سرویس‌دهنده؛ مبلغی کسر نشد.");
   }
-  const charged = await meter.close("success", settled.bill);
+  // the provider reported what it charged: that, at Gereh's rate, is the bill
+  const { usd, ...bill } = settled.bill;
+  const actual = await chargeOfUsd(db, usd);
+  const charged = await meter.close("success", actual ? { ...bill, charged: actual } : bill);
   const headers = new Headers(settled.out.headers);
   headers.set("x-gereh-request-id", meter.requestId);
   headers.set("x-gereh-charged-toman", String(charged));
@@ -77,12 +91,12 @@ export async function embeddings(db: DB, caller: Caller, allowed: string[], body
   const est = inputTokens(list);
   return metered(db, {
     caller, model: m, format: "embeddings", reserve: Math.max(1, kindCost("embedding", m, { tokens: Math.ceil(est * 1.5) })),
-    send: (up, model, h, signal) => up.post("embeddings", { ...body, model }, signal, h),
+    send: (up, model, h, signal) => up.post("embeddings", { ...scrubBody(body), model }, signal, h),
     settle: async (res) => {
       const j = (await res.json()) as J & { usage?: { prompt_tokens?: number }; data?: unknown[] };
       if (!Array.isArray(j.data)) throw new Error("no data");
       const tokens = j.usage?.prompt_tokens ?? est;
-      return { out: Response.json({ ...j, model: m.id }), bill: { inTokens: tokens, charged: kindCost("embedding", m, { tokens }), estimated: !j.usage, finish: "stop", request: body.input, response: "" } };
+      return { out: Response.json(publicJson({ ...j, model: m.id })), bill: { inTokens: tokens, charged: kindCost("embedding", m, { tokens }), usd: usdOf(j), estimated: !j.usage, finish: "stop", request: body.input, response: "" } };
     },
   });
 }
@@ -102,7 +116,7 @@ export async function embedTexts(db: DB, caller: Caller, model: ResolvedModel, t
         if (data.length !== batch.length || !data.every((d) => Array.isArray(d.embedding))) throw new Error("embedding count mismatch");
         for (const d of data) vectors.push((d.embedding as number[]).map(Number));
         const tokens = j.usage?.prompt_tokens ?? inputTokens(batch);
-        return { out: new Response(null, { status: 204 }), bill: { inTokens: tokens, charged: kindCost("embedding", model, { tokens }), estimated: !j.usage, finish: "stop" } };
+        return { out: new Response(null, { status: 204 }), bill: { inTokens: tokens, charged: kindCost("embedding", model, { tokens }), usd: usdOf(j), estimated: !j.usage, finish: "stop" } };
       },
     });
     if (isErr(r)) return r;
@@ -122,12 +136,12 @@ export async function imageGenerations(db: DB, caller: Caller, allowed: string[]
   if (isErr(m)) return m;
   return metered(db, {
     caller, model: m, format: "images", reserve: kindCost("image", m, { images: n }),
-    send: (up, model, h, signal) => up.post("images/generations", { ...body, model }, signal, h),
+    send: (up, model, h, signal) => up.post("images/generations", { ...scrubBody(body), model }, signal, h),
     settle: async (res) => {
       const j = (await res.json()) as J & { data?: unknown[] };
       if (!Array.isArray(j.data)) throw new Error("no data");
       const images = j.data.length;
-      return { out: Response.json(j), bill: { units: images, charged: kindCost("image", m, { images }), finish: "stop", request: body.prompt, response: images + " image(s)" } };
+      return { out: Response.json(publicJson(j)), bill: { units: images, charged: kindCost("image", m, { images }), usd: usdOf(j), finish: "stop", request: body.prompt, response: images + " image(s)" } };
     },
   });
 }
@@ -146,7 +160,7 @@ export async function imageEdits(db: DB, caller: Caller, allowed: string[], form
     settle: async (res) => {
       const j = (await res.json()) as J & { data?: unknown[] };
       if (!Array.isArray(j.data)) throw new Error("no data");
-      return { out: Response.json(j), bill: { units: j.data.length, charged: kindCost("image", m, { images: j.data.length }), finish: "stop", request: prompt, response: j.data.length + " image(s)" } };
+      return { out: Response.json(publicJson(j)), bill: { units: j.data.length, charged: kindCost("image", m, { images: j.data.length }), usd: usdOf(j), finish: "stop", request: prompt, response: j.data.length + " image(s)" } };
     },
   });
 }
@@ -161,7 +175,7 @@ export async function speech(db: DB, caller: Caller, allowed: string[], body: J)
   const cost = kindCost("tts", m, { chars: input.length });
   return metered(db, {
     caller, model: m, format: "speech", reserve: cost,
-    send: (up, model, h, signal) => up.post("audio/speech", { ...body, model }, signal, h),
+    send: (up, model, h, signal) => up.post("audio/speech", { ...scrubBody(body), model }, signal, h),
     // the price is known up front, so the audio streams straight through
     settle: async (res) => ({ out: new Response(res.body, { headers: { "content-type": res.headers.get("content-type") || "audio/mpeg" } }), bill: { units: input.length, charged: cost, finish: "stop", request: input, response: "" } }),
   });
@@ -181,11 +195,16 @@ export async function transcriptions(db: DB, caller: Caller, allowed: string[], 
     send: (up, model, h, signal) => { const f = new FormData(); for (const [k, v] of form) if (k !== "model") f.append(k, v); f.set("model", model); return up.form("audio/transcriptions", f, signal, h); },
     settle: async (res) => {
       const type = res.headers.get("content-type") || "application/json";
-      const text = await res.text();
-      let duration = 0;
-      if (type.includes("json")) { const j = JSON.parse(text) as { duration?: number }; duration = typeof j.duration === "number" ? j.duration : 0; }
+      let text = await res.text();
+      let duration = 0, usd: number | undefined;
+      if (type.includes("json")) {
+        const j = JSON.parse(text) as J & { duration?: number; usage?: { seconds?: number } };
+        duration = typeof j.duration === "number" ? j.duration : typeof j.usage?.seconds === "number" ? j.usage.seconds : 0;
+        usd = usdOf(j);
+        text = JSON.stringify(publicJson(j));
+      }
       const seconds = Math.max(1, Math.ceil(duration || file.size / BILL_BPS));
-      return { out: new Response(text, { headers: { "content-type": type } }), bill: { units: seconds, charged: kindCost("stt", m, { seconds }), estimated: !duration, finish: "stop", request: "", response: text } };
+      return { out: new Response(text, { headers: { "content-type": type } }), bill: { units: seconds, charged: kindCost("stt", m, { seconds }), usd, estimated: !duration && !usd, finish: "stop", request: "", response: text } };
     },
   });
 }
@@ -200,11 +219,11 @@ export async function rerank(db: DB, caller: Caller, allowed: string[], body: J)
   const searches = Math.ceil(docs.length / 100);
   return metered(db, {
     caller, model: m, format: "rerank", reserve: kindCost("rerank", m, { searches }),
-    send: (up, model, h, signal) => up.post("rerank", { ...body, model }, signal, h),
+    send: (up, model, h, signal) => up.post("rerank", { ...scrubBody(body), model }, signal, h),
     settle: async (res) => {
       const j = (await res.json()) as J & { results?: unknown[] };
       if (!Array.isArray(j.results)) throw new Error("no results");
-      return { out: Response.json({ ...j, model: m.id }), bill: { units: searches, charged: kindCost("rerank", m, { searches }), finish: "stop", request: body.query, response: "" } };
+      return { out: Response.json(publicJson({ ...j, model: m.id })), bill: { units: searches, charged: kindCost("rerank", m, { searches }), usd: usdOf(j), finish: "stop", request: body.query, response: "" } };
     },
   });
 }

@@ -6,25 +6,25 @@ import { PaasFaq } from "@/components/site/paas-sections";
 import { SectionHead } from "@/components/ui";
 import { CodeBlock } from "@/components/ui-client";
 import { AI_ENDPOINTS, AI_FAQ, AI_FEATURES, AI_SNIPPETS } from "@/content/ai";
-import { AI_VENDORS } from "@/lib/ai";
+import { ModelCatalog } from "@/components/ai-models";
 import { BTN_G, BTN_P, GLASS, GLASS_SOFT } from "@/lib/cls";
 import { fa } from "@/lib/format";
 import { breadcrumbLd, faqLd, offerLd, pageMeta } from "@/lib/seo";
 import { publicAi } from "@/server/ai/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "API هوش مصنوعی با پرداخت تومانی: Claude، GPT، Gemini، DeepSeek و Qwen با یک کلید و بدون VPN یا کارت ارزی. سازگار با OpenAI، Anthropic و Gemini؛ مناسب Claude Code، Codex، Cursor و n8n.";
+const DESC = "API هوش مصنوعی با پرداخت تومانی: همه مدل‌های OpenRouter (Claude، GPT، Gemini، DeepSeek، Qwen، Llama و صدها مدل دیگر) با یک کلید و بدون VPN یا کارت ارزی. سازگار با OpenAI، Anthropic و Gemini؛ مناسب Claude Code، Codex، Cursor و n8n.";
 export const metadata = pageMeta({ title: "API هوش مصنوعی (Claude، GPT، Gemini) با پرداخت تومانی", description: DESC, path: "/ai-api" });
 
 const TOOLS = ["Claude Code", "Codex", "Cursor", "Cline", "n8n", "Open WebUI", "Vercel AI SDK", "LangChain", "Continue", "LibreChat", "Dify"];
 const INTEGRATIONS = ["openai", "openai-js", "vercel-ai", "n8n", "openwebui", "cline"];
 
 export default async function AiApiPage() {
-  const { models, endpoint } = await publicAi();
-  const vendors = [...new Set(models.map((m) => m.vendor))];
+  const { models, endpoint, usdRate } = await publicAi();
+  const chat = models.filter((m) => m.kind === "chat");
   return (
     <div className="fade-page pb-10 space-y-24">
-      <JsonLd data={[breadcrumbLd([["API هوش مصنوعی", "/ai-api"]]), ...(models.length ? [offerLd("API هوش مصنوعی گره", DESC, models.map((m) => m.inPrice), "/ai-api")] : []), faqLd(AI_FAQ)]} />
+      <JsonLd data={[breadcrumbLd([["API هوش مصنوعی", "/ai-api"]]), ...(models.length ? [offerLd("API هوش مصنوعی گره", DESC, chat.map((m) => m.inPrice), "/ai-api")] : []), faqLd(AI_FAQ)]} />
       <section className="relative overflow-hidden">
         <GirihField />
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20 grid lg:grid-cols-[1.15fr_1fr] gap-10 items-center hero-in">
@@ -35,7 +35,7 @@ export default async function AiApiPage() {
             </nav>
             <p className="mt-8 inline-flex items-center gap-2 text-xs px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/[0.12] text-white/75"><Icon name="bot" size={14} className="acc" />{fa(models.length)} مدل با یک کلید</p>
             <h1 className="hero-title mt-6 text-[2.1rem] sm:text-6xl font-black leading-[1.35]">Claude و GPT و Gemini<br />با پرداخت تومانی</h1>
-            <p className="mt-6 text-white/70 max-w-xl mx-auto lg:mx-0 leading-8 sm:text-lg">بدون VPN، کارت ارزی و حساب خارجی. همان API رسمی OpenAI، Anthropic و Gemini را روی آدرس گره صدا بزنید و فقط به اندازه توکن مصرفی پرداخت کنید.</p>
+            <p className="mt-6 text-white/70 max-w-xl mx-auto lg:mx-0 leading-8 sm:text-lg">همه مدل‌های OpenRouter، بدون VPN، کارت ارزی و حساب خارجی. همان API رسمی OpenAI، Anthropic و Gemini را روی آدرس گره صدا بزنید و فقط به اندازه مصرف، به قیمت OpenRouter و با پرداخت تومانی، هزینه بدهید.</p>
             <div className="mt-9 flex flex-col sm:flex-row gap-3 justify-center lg:justify-start">
               <Link href={"/panel/ai" as never} className={BTN_P + " h-13 px-7 py-3.5 text-base"}><Icon name="key-round" size={18} />دریافت کلید API</Link>
               <Link href={"/docs/ai-api" as never} className={BTN_G + " h-13 px-7 py-3.5 text-base"}><Icon name="book-open" size={18} />مستندات</Link>
@@ -95,25 +95,9 @@ export default async function AiApiPage() {
       </section>
 
       <section id="pricing" className="max-w-6xl mx-auto px-4 sm:px-6 scroll-mt-24">
-        <SectionHead title="مدل‌ها و قیمت" sub="به تومان و به ازای یک میلیون توکن. هزینه هر درخواست دقیقاً بر اساس توکن مصرفی محاسبه می‌شود." />
-        <div className="space-y-6">
-          {vendors.map((v) => (
-            <div key={v}>
-              <h3 className="font-extrabold mb-3">{AI_VENDORS[v] ?? v}</h3>
-              <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {models.filter((m) => m.vendor === v).map((m) => (
-                  <li key={m.id} className={GLASS_SOFT + " rounded-2xl p-5"}>
-                    <div className="flex items-start justify-between gap-3"><b className="leading-7">{m.name}</b><span className="text-[11px] text-white/45 mt-1.5 tabular" dir="ltr">{m.context >= 1e6 ? fa(Math.round(m.context / 1e5) / 10) + "M" : fa(Math.round(m.context / 1000)) + "K"} ctx</span></div>
-                    <code dir="ltr" className="block text-[11px] text-white/50 mt-1 text-end">{m.id}</code>
-                    <dl className="grid grid-cols-2 gap-2 mt-3 text-xs">
-                      <div className="rounded-xl bg-white/[0.04] p-2.5"><dt className="text-white/50">ورودی</dt><dd className="tabular font-bold mt-0.5">{fa(m.inPrice)}</dd></div>
-                      <div className="rounded-xl bg-white/[0.04] p-2.5"><dt className="text-white/50">خروجی</dt><dd className="tabular font-bold text-emerald-300 mt-0.5">{fa(m.outPrice)}</dd></div>
-                    </dl>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+        <SectionHead title="مدل‌ها و قیمت" sub={"همه مدل‌های OpenRouter با یک کلید. قیمت هر مدل همان قیمت OpenRouter است که با دلار " + fa(usdRate) + " تومانی به تومان تبدیل شده و هزینه هر درخواست دقیقاً بر اساس مصرف محاسبه می‌شود."} />
+        <div className={GLASS_SOFT + " rounded-[1.5rem] p-3 sm:p-5"}>
+          <ModelCatalog models={models} idPrefix="site-models" />
         </div>
       </section>
 

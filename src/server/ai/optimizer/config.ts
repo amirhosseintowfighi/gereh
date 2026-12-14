@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../../db/client";
 import { aiOptCalibration, kv } from "../../db/schema";
+import { isOpenRouter } from "../provider";
 import { DEFAULT_FAMILIES, type CacheFamily } from "./cache";
 import { calibrate, type Calibration } from "./estimator";
 import type { PolicyOverrides } from "./policy";
@@ -75,7 +76,7 @@ export async function saveOptimizerSettings(db: DB, patch: Partial<OptimizerSett
 }
 
 export const overridesOf = (s: OptimizerSettings): PolicyOverrides => ({ features: s.features, models: s.models, plans: s.plans });
-export const isOpenRouter = () => /(^|\/\/|\.)openrouter\.ai(\/|$)/i.test(process.env.AI_UPSTREAM_URL || "");
+export { isOpenRouter };
 export const explicitCacheAllowed = (s: OptimizerSettings) => (s.cacheControl === "on" ? true : s.cacheControl === "off" ? false : isOpenRouter());
 export const familiesOf = (s: OptimizerSettings): CacheFamily[] => DEFAULT_FAMILIES.map((f) => ({ ...f, ...(s.families[f.name] ?? {}) }));
 export const budgetMsDefault = () => num(process.env.AI_OPT_BUDGET_MS, 50);

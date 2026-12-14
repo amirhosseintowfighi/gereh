@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AI_FORMAT_LABEL } from "@/lib/ai";
+import { AI_FORMAT_LABEL, modelOptions } from "@/lib/ai";
 import { chatCode, toCsv, type CodeLang } from "@/lib/ai-code";
 import { BTN_G, BTN_LG, BTN_MD, BTN_P, BTN_SM, INPUT, INPUT_BASE, TEXTAREA } from "@/lib/cls";
 import { fa, toman } from "@/lib/format";
@@ -134,7 +134,7 @@ export function WebChat() {
           <Card pad="p-3 sm:p-4">
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <Field label="عنوان"><input defaultValue={cur.title} key={cur.id + "t"} maxLength={80} onBlur={(e) => { const t = e.target.value.trim(); if (t && t !== cur.title) void patch({ title: t }); }} className={INPUT} /></Field>
-              <Field label="مدل"><Select label="مدل" value={cur.model} onChange={(v) => void patch({ model: v })} options={chatModels.map((m) => ({ value: m.id, label: m.name + (m.vision ? " · تصویر" : "") }))} /></Field>
+              <Field label="مدل"><Select label="مدل" value={cur.model} onChange={(v) => void patch({ model: v })} options={modelOptions(chatModels, { vision: true })} /></Field>
               <Field label={"دما (temperature): " + fa(cur.temperature)}><input type="range" min={0} max={2} step={0.1} value={cur.temperature} onChange={(e) => setCur({ ...cur, temperature: Number(e.target.value) })} onPointerUp={() => void patch({ temperature: cur.temperature })} onKeyUp={() => void patch({ temperature: cur.temperature })} className="w-full mt-3" aria-label="دما" /></Field>
               <Field label="پایگاه دانش"><Select label="پایگاه دانش" value={cur.kbId ?? ""} onChange={(v) => void patch({ kbId: v || null })} options={[{ value: "", label: "بدون پایگاه دانش" }, ...a.kbs.map((k) => ({ value: k.id, label: k.name }))]} /></Field>
             </div>
@@ -195,7 +195,7 @@ export function EmbedPlayground() {
     <div className="grid lg:grid-cols-2 gap-4 items-start">
       <Card title="مقایسه شباهت معنایی" icon="sparkles">
         <div className="space-y-3">
-          <Field label="مدل"><Select label="مدل" value={model} onChange={setModel} options={models.map((m) => ({ value: m.id, label: m.name }))} /></Field>
+          <Field label="مدل"><Select label="مدل" value={model} onChange={setModel} options={modelOptions(models)} /></Field>
           <Field label="متن‌ها" hint="هر خط یک متن (حداکثر ۵۰)"><textarea rows={7} value={texts} onChange={(e) => setTexts(e.target.value)} className={TEXTAREA} placeholder={"قیمت سرور ابری ماهانه\nطرز تهیه نان\nثبت دامنه ir"} /></Field>
           <Field label="پرسش"><input value={query} onChange={(e) => setQuery(e.target.value)} className={INPUT} placeholder="سرور ارزان" /></Field>
           <AsyncButton disabled={!list.length || list.length > 50 || !query.trim()} onClick={async () => setRes(await api.ai.embedCompare(model, list, query.trim()))}><Icon name="search" size={16} />رتبه‌بندی</AsyncButton>
@@ -244,7 +244,7 @@ export function KnowledgeBases() {
         {!models.length ? <p className="text-sm text-amber-200/80">مدل Embedding فعالی وجود ندارد.</p> : (
           <div className="flex flex-wrap items-end gap-3">
             <Field label="نام"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className={INPUT + " w-56"} /></Field>
-            <Field label="مدل Embedding"><Select label="مدل" value={model} onChange={setModel} options={models.map((m) => ({ value: m.id, label: m.name }))} className="w-56" /></Field>
+            <Field label="مدل Embedding"><Select label="مدل" value={model} onChange={setModel} options={modelOptions(models)} className="w-56" /></Field>
             <AsyncButton disabled={name.trim().length < 2} className={BTN_P + BTN_MD} onClick={async () => { await api.ai.kbCreate(name.trim(), model); setName(""); }}><Icon name="plus" size={16} />ساخت</AsyncButton>
           </div>
         )}

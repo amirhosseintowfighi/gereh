@@ -8,6 +8,8 @@ import "server-only";
 import { eq, notInArray } from "drizzle-orm";
 import { DEMO_POSTS } from "@/content/demo-posts";
 import { seedAiModels } from "./ai/service";
+import { syncOpenRouter } from "./ai/openrouter";
+import type { OrModel } from "@/lib/openrouter";
 import { seedBuilderDemo } from "./builder/demo";
 import { seedGeoPlans } from "./geo/service";
 import { seedStoragePlans } from "./storage/service";
@@ -72,12 +74,20 @@ export async function upgrade(db: DB) {
       const [row] = await db.select().from(t.aiModels).where(eq(t.aiModels.id, m.id));
       const priced = row && row.inPrice > 0 && row.outPrice > 0;
       await db.update(t.aiModels).set({
-        name: m.name, vendor: m.vendor, upstream: "", context: m.context, vision: !!m.vision, kind: "chat", active: true, position: i, refIn: m.ref[0], refOut: m.ref[1],
+        name: m.name, vendor: m.vendor, upstream: m.upstream ?? "", context: m.context, vision: !!m.vision, kind: "chat", active: true, position: i, refIn: m.ref[0], refOut: m.ref[1],
         ...(priced ? {} : { inPrice: rulePrice(m.ref[0]), outPrice: rulePrice(m.ref[1]) }),
       }).where(eq(t.aiModels.id, m.id));
     }
     await db.update(t.aiModels).set({ active: false }).where(notInArray(t.aiModels.id, ids));
     await db.insert(t.kv).values({ key: "ai.catalog", value: 2 }).onConflictDoUpdate({ target: t.kv.key, set: { value: 2 } });
+  }
+  // AI catalog v3: OpenRouter. Once: every OpenRouter model from the bundled snapshot, priced at the dollar rate,
+  // and the older ids turned into aliases of the OpenRouter models of the same name; the worker's ai.sync
+  // then follows OpenRouter live.
+  if (Number(ac?.value ?? 0) < 3) {
+    const { default: snapshot } = await import("./ai/openrouter-snapshot.json");
+    await syncOpenRouter(db, snapshot.data as OrModel[]);
+    await db.insert(t.kv).values({ key: "ai.catalog", value: 3 }).onConflictDoUpdate({ target: t.kv.key, set: { value: 3 } });
   }
 }
 

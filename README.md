@@ -109,6 +109,22 @@ Admin › «کمپین‌ها و پیام‌ها» (`/admin/campaigns`, permissi
 - **Results:** clicks, recipients who clicked, sign-ups, orders, direct revenue (tagged orders, net of VAT), influenced revenue (recipients' purchases within the attribution window, 7 days by default), coupon uses, daily clicks and revenue.
 - **Automatic alerts** (job `campaign.alerts`, hourly; off until switched on): a service (monthly server, hosting, domain, Geo DNS) ending in N days, each step once; and a wallet below a set amount for customers with an active service, once until it is topped up again.
 
+## AI API on OpenRouter
+
+The AI API (`/api/ai`, served as `api.gereh.dev`; customer guide at `/docs/ai-api`) resells every model OpenRouter offers. Customers use one `gk-` key with the OpenAI, Anthropic or Gemini formats, and pay in Toman from the wallet.
+
+- **Provider:** OpenRouter (`https://openrouter.ai/api/v1`). Its key is `OPENROUTER_API_KEY`, set on the server with `sudo gereh ai-key`; it stays server-side only. `AI_UPSTREAM_URL` with `AI_UPSTREAM_KEY` points at another OpenAI-compatible provider instead. Without a key, demo mode answers from a simulator.
+- **Catalog:** the job `ai.sync` (every 6 hours; admin › API هوش مصنوعی › «همگام‌سازی همین حالا») imports every chat, embedding, image, speech, transcription and rerank model under its OpenRouter id, such as `anthropic/claude-opus-5.5`:
+  - New priced models start active. Free models and variable-price routers stay off.
+  - Models OpenRouter drops are switched off.
+  - Older short ids (`claude-opus-5.5`) keep working as aliases.
+  - A bundled snapshot (`src/server/ai/openrouter-snapshot.json`, refreshed with `node scripts/openrouter-snapshot.mjs`) fills the catalog on first boot. Code: `src/server/ai/openrouter.ts`, `src/lib/openrouter.ts`.
+- **Prices:** OpenRouter's USD price × the dollar rate (default 310,000 Toman) × (1 + markup). The admin sets the rate and markup, and changing either reprices every model at once. Billing:
+  - Chat requests are billed at the larger of the list price and OpenRouter's reported cost (`usage.cost`), which covers long-context tiers, web search and server tools.
+  - Image, audio, embedding and rerank requests are billed at the reported cost when OpenRouter gives one.
+  - The provider's cost is never shown to customers.
+- **Routing:** a key's routing preference is sent as `provider.sort`. OpenRouter's `models` fallback list and `route` are stripped, so a request can't reach a model other than the one it is billed for. Requests carry app attribution (`HTTP-Referer`, `X-OpenRouter-Title`).
+
 ## Telegram and Bale bots
 
 Customers link a chat from the panel (one-time link, or the code sent by hand) and talk to «دستیار گره» there; the account's notifications arrive in the owner's chat. Bot tokens, mode (webhook or polling) and Telegram's outbound proxy are set in admin › تنظیمات › «پیامک و ایمیل»; saving applies them at once.

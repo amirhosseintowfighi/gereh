@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AI_SNIPPETS } from "@/content/ai";
-import { AI_DISCOUNT, AI_FORMAT_LABEL, AI_KIND_LABEL, AI_KIND_PATH, AI_KIND_PRICE, AI_KINDS, AI_ROUTING, AI_VENDORS, rulePrice, type AiKind } from "@/lib/ai";
+import { AI_FORMAT_LABEL, AI_KIND_LABEL, AI_KIND_PRICE, AI_KINDS, AI_ROUTING, AI_VENDORS, rulePrice, vendorName, type AiKind } from "@/lib/ai";
 import { BTN_G, BTN_LG, BTN_MD, BTN_P, BTN_SM, INPUT, INPUT_BASE, TEXTAREA } from "@/lib/cls";
 import { fa, toman } from "@/lib/format";
 import { api, useDB, useMyId, type AiKeyInput } from "@/lib/store";
-import type { AiKeyRow, AiModelRow } from "@/lib/types";
+import type { AiAdminConfig, AiKeyRow, AiModelRow } from "@/lib/types";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
 import { Badge, Card, Empty, Field } from "../ui";
@@ -15,12 +15,12 @@ import { AiSettingsCard, EmbedPlayground, KnowledgeBases, Projects, RequestLogs,
 import { UserLink } from "./admin-order-detail";
 import { AdminOptimizer } from "./ai-optimizer";
 import { AssistantModelCard } from "./assistant";
+import { ModelCatalog } from "../ai-models";
 
 const USAGE_STATUS: Record<string, [string, "green" | "blue" | "amber" | "red" | "gray"]> = {
   success: ["موفق", "green"], error: ["خطا", "red"], denied: ["رد شده", "amber"], cancelled: ["لغو شده", "gray"],
 };
 const perM = (n: number) => fa(n) + " ت";
-const ctx = (n: number) => (n >= 1_000_000 ? fa(Math.round(n / 100_000) / 10) + "M" : fa(Math.round(n / 1000)) + "K");
 const num = (s: string) => Number(s.replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[^\d]/g, "")) || 0;
 
 /* ================= customer ================= */
@@ -36,7 +36,7 @@ export function UserAi() {
         <div aria-hidden="true" className="absolute -end-16 -top-24 w-72 h-72 rounded-full bg-white/10" />
         <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="min-w-0">
-            <p className="text-xs text-white/75">Claude، GPT، Gemini و DeepSeek با یک کلید و پرداخت تومانی</p>
+            <p className="text-xs text-white/75">همه مدل‌های OpenRouter (Claude، GPT، Gemini، DeepSeek و…) با یک کلید و پرداخت تومانی</p>
             <h1 className="text-2xl sm:text-3xl font-black mt-1">API هوش مصنوعی</h1>
             <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-black/25 px-3 py-2 max-w-full"><span className="text-[11px] text-white/70 shrink-0">آدرس API</span><CopyText text={a.endpoint} className="font-mono text-sm truncate" /></div>
           </div>
@@ -87,9 +87,9 @@ function QuickStart({ onKeys }: { onKeys: () => void }) {
     <div className="grid lg:grid-cols-[1fr_1.6fr] gap-4 items-start">
       <Card title="سه قدم تا اولین درخواست" icon="list-checks">
         <ol className="space-y-4 text-sm leading-7">
-          <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-white/10 grid place-items-center shrink-0 text-xs font-bold">۱</span><span>کیف پول را شارژ کنید؛ هزینه فقط به ازای توکن مصرفی کم می‌شود.</span></li>
+          <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-white/10 grid place-items-center shrink-0 text-xs font-bold">۱</span><span>کیف پول را شارژ کنید؛ هزینه فقط به اندازه مصرف و به قیمت OpenRouter (تبدیل‌شده به تومان) کم می‌شود.</span></li>
           <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-white/10 grid place-items-center shrink-0 text-xs font-bold">۲</span><span>یک کلید بسازید و برای امنیت، سقف هزینه روزانه بگذارید.<button type="button" onClick={onKeys} className="block acc text-xs mt-1">{active.length ? fa(active.length) + " کلید فعال دارید ←" : "ساخت اولین کلید ←"}</button></span></li>
-          <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-white/10 grid place-items-center shrink-0 text-xs font-bold">۳</span><span>آدرس <code dir="ltr" className="text-xs">{a.endpoint}</code> را به‌جای آدرس OpenAI، Anthropic یا Gemini در برنامه‌تان بگذارید.</span></li>
+          <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-white/10 grid place-items-center shrink-0 text-xs font-bold">۳</span><span>آدرس <code dir="ltr" className="text-xs">{a.endpoint}</code> را به‌جای آدرس OpenAI، Anthropic، Gemini یا OpenRouter در برنامه‌تان بگذارید و شناسه مدل را از «مدل‌ها و قیمت» بردارید (مثل <code dir="ltr" className="text-xs">anthropic/claude-sonnet-5.5</code>).</span></li>
         </ol>
         <Link href={"/docs/ai-api" as never} className={BTN_G + BTN_MD + " w-full mt-5"}><Icon name="book-open" size={16} />مستندات کامل</Link>
       </Card>
@@ -151,6 +151,9 @@ function KeyForm({ edit, models, onClose, onCreated }: { edit: AiKeyRow | null; 
   const [ips, setIps] = useState(f.ips.join("\n"));
   const [limit, setLimit] = useState(!!edit?.models.length);
   const toggle = (id: string) => setF({ ...f, models: f.models.includes(id) ? f.models.filter((m) => m !== id) : [...f.models, id] });
+  const [mq, setMq] = useState("");
+  const picked = models.filter((m) => f.models.includes(m.id));
+  const found = models.filter((m) => !f.models.includes(m.id) && (!mq.trim() || (m.id + " " + m.name).toLowerCase().includes(mq.trim().toLowerCase()))).slice(0, 60);
   return (
     <Modal open onClose={onClose} title={edit ? "محدودیت‌های کلید «" + edit.name + "»" : "ساخت کلید جدید"} icon="key-round" size="max-w-xl">
       <div className="space-y-4">
@@ -160,7 +163,7 @@ function KeyForm({ edit, models, onClose, onCreated }: { edit: AiKeyRow | null; 
           <Field label="سقف هزینه ماهانه (تومان)" hint="۰ یعنی بدون سقف"><input inputMode="numeric" value={f.monthlyCap ? fa(f.monthlyCap) : ""} placeholder="۰" onChange={(e) => setF({ ...f, monthlyCap: num(e.target.value) })} className={INPUT + " tabular"} /></Field>
           <Field label="درخواست در دقیقه"><input inputMode="numeric" value={fa(f.rpm)} onChange={(e) => setF({ ...f, rpm: Math.min(600, Math.max(1, num(e.target.value))) })} className={INPUT + " tabular"} /></Field>
           <Field label="انقضا"><Select label="انقضا" value={String(f.expiresDays)} onChange={(v) => setF({ ...f, expiresDays: Number(v) })} options={[...(edit ? [{ value: "-1", label: edit.expires ? "بدون تغییر (" + edit.expires + ")" : "بدون تغییر (بدون انقضا)" }] : []), { value: "0", label: "بدون انقضا" }, { value: "7", label: "۷ روز از امروز" }, { value: "30", label: "۳۰ روز از امروز" }, { value: "90", label: "۹۰ روز از امروز" }, { value: "365", label: "یک سال از امروز" }]} /></Field>
-          <Field label="اولویت مسیریابی" hint="به سرویس‌دهنده بالادستی فرستاده می‌شود"><Select label="مسیریابی" value={f.routing} onChange={(v) => setF({ ...f, routing: v as AiKeyInput["routing"] })} options={AI_ROUTING.map((r) => ({ value: r.value, label: r.label }))} /></Field>
+          <Field label="اولویت مسیریابی" hint="OpenRouter از میان ارائه‌دهندگان همان مدل انتخاب می‌کند"><Select label="مسیریابی" value={f.routing} onChange={(v) => setF({ ...f, routing: v as AiKeyInput["routing"] })} options={AI_ROUTING.map((r) => ({ value: r.value, label: r.label }))} /></Field>
           <Field label="پروژه"><Select label="پروژه" value={f.projectId ?? ""} onChange={(v) => setF({ ...f, projectId: v || null })} options={[{ value: "", label: "بدون پروژه" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} /></Field>
         </div>
         <Field label="IPهای مجاز" hint="هر خط یک IP یا بازه CIDR (مثل 185.1.2.0/24)؛ خالی یعنی همه"><textarea dir="ltr" rows={2} value={ips} onChange={(e) => setIps(e.target.value)} className={TEXTAREA + " text-start font-mono text-xs"} /></Field>
@@ -168,8 +171,12 @@ function KeyForm({ edit, models, onClose, onCreated }: { edit: AiKeyRow | null; 
           <span>محدود به مدل‌های خاص<span className="block text-[11px] text-white/50">خاموش یعنی همه مدل‌های فعال</span></span>
           <Switch on={limit} onChange={(v) => { setLimit(v); if (!v) setF({ ...f, models: [] }); }} label="محدود به مدل‌های خاص" />
         </div>
-        {limit && <div className="max-h-48 overflow-y-auto rounded-xl border border-white/[0.08] p-2 grid sm:grid-cols-2 gap-1">
-          {models.map((m) => <label key={m.id} className="flex items-center gap-2 text-xs px-2 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer"><input type="checkbox" checked={f.models.includes(m.id)} onChange={() => toggle(m.id)} />{m.name}</label>)}
+        {limit && <div className="rounded-xl border border-white/[0.08] p-2 space-y-2">
+          <input value={mq} onChange={(e) => setMq(e.target.value)} placeholder="جست‌وجوی مدل (نام یا شناسه)" aria-label="جست‌وجوی مدل" className={INPUT_BASE + " h-9 w-full text-xs"} />
+          {picked.length > 0 && <div className="flex flex-wrap gap-1.5">{picked.map((m) => <button key={m.id} type="button" onClick={() => toggle(m.id)} className="h-7 px-2 rounded-lg bg-white/10 text-[11px] inline-flex items-center gap-1" aria-label={"حذف " + m.id}><span dir="ltr">{m.id}</span><Icon name="x" size={12} /></button>)}</div>}
+          <div className="max-h-48 overflow-y-auto grid sm:grid-cols-2 gap-1">
+            {found.map((m) => <label key={m.id} className="flex items-center gap-2 text-xs px-2 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer min-w-0"><input type="checkbox" checked={false} onChange={() => toggle(m.id)} /><span className="truncate">{m.name}<span dir="ltr" className="block text-[10px] text-white/45 truncate">{m.id}</span></span></label>)}
+          </div>
         </div>}
         <AsyncButton disabled={f.name.trim().length < 2 || (limit && !f.models.length)} className={BTN_P + BTN_LG + " w-full"} onClick={async () => {
           const ipList = ips.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
@@ -181,35 +188,11 @@ function KeyForm({ edit, models, onClose, onCreated }: { edit: AiKeyRow | null; 
   );
 }
 
-export function ModelList({ models, compact = false }: { models: AiModelRow[]; compact?: boolean }) {
-  const [vendor, setVendor] = useState("all");
-  const [kind, setKind] = useState<AiKind>("chat");
-  const kinds = AI_KINDS.filter((k) => models.some((m) => m.active && m.kind === k));
-  const vendors = [...new Set(models.filter((m) => m.kind === kind).map((m) => m.vendor))];
-  const list = models.filter((m) => m.active && m.kind === kind && (vendor === "all" || m.vendor === vendor));
-  const unit = AI_KIND_PRICE[kind];
+export function ModelList({ models }: { models: AiModelRow[] }) {
+  const list = models.filter((m) => m.active);
   return (
-    <Card pad="p-3 sm:p-4" title={compact ? undefined : <span className="flex items-center gap-2">مدل‌ها <Badge>{fa(list.length)}</Badge></span>}>
-      {kinds.length > 1 && <div className="flex flex-wrap gap-1.5 mb-2">{kinds.map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setVendor("all"); }} className={"h-8 px-3 rounded-lg text-xs transition " + (kind === k ? "acc-bg text-white font-bold" : "bg-white/[0.05] text-white/65 hover:text-white")}>{AI_KIND_LABEL[k]}</button>)}</div>}
-      <div className="flex flex-wrap gap-1.5 mb-3">
-        {["all", ...vendors].map((v) => <button key={v} type="button" aria-pressed={vendor === v} onClick={() => setVendor(v)} className={"h-8 px-3 rounded-lg text-xs transition " + (vendor === v ? "bg-white text-black font-bold" : "bg-white/[0.05] text-white/65 hover:text-white")}>{v === "all" ? "همه" : AI_VENDORS[v] ?? v}</button>)}
-      </div>
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="قیمت مدل‌ها">
-        <table className="w-full text-sm min-w-[560px]">
-          <thead><tr className="text-white/55 text-xs text-start"><th scope="col" className="text-start font-medium p-3">مدل</th><th scope="col" className="text-start font-medium p-3">شناسه</th>{unit.in && <th scope="col" className="text-start font-medium p-3">{unit.in}</th>}{unit.out && <th scope="col" className="text-start font-medium p-3">{unit.out}</th>}{unit.unit && <th scope="col" className="text-start font-medium p-3">{unit.unit}</th>}{kind === "chat" && <th scope="col" className="text-start font-medium p-3">کانتکست</th>}</tr></thead>
-          <tbody>{list.map((m) => (
-            <tr key={m.id} className="border-t border-white/[0.06]">
-              <td className="p-3 font-bold whitespace-nowrap">{m.name}<span className="block text-[11px] font-normal text-white/50">{AI_VENDORS[m.vendor] ?? m.vendor}{m.vision ? " · تصویر" : ""}</span></td>
-              <td className="p-3"><CopyText text={m.id} className="font-mono text-xs" /></td>
-              {unit.in && <td className="p-3 tabular whitespace-nowrap">{perM(m.inPrice)}</td>}
-              {unit.out && <td className="p-3 tabular whitespace-nowrap text-emerald-300">{perM(m.outPrice)}</td>}
-              {unit.unit && <td className="p-3 tabular whitespace-nowrap">{perM(m.unitPrice)}</td>}
-              {kind === "chat" && <td className="p-3 tabular" dir="ltr">{ctx(m.context)}</td>}
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-      <p className="text-[11px] text-white/50 mt-3 leading-6">قیمت‌ها به تومان و به واحد هر ستون است؛ مسیر این نوع مدل‌ها <code dir="ltr">{AI_KIND_PATH[kind]}</code> است. هر ۱۰۰۰ توکن تقریباً ۷۵۰ کلمه انگلیسی یا ۴۰۰ تا ۵۰۰ کلمه فارسی است.</p>
+    <Card pad="p-3 sm:p-4" title={<span className="flex items-center gap-2">مدل‌ها و قیمت <Badge>{fa(list.length)}</Badge></span>}>
+      <ModelCatalog models={list} idPrefix="panel-models" />
     </Card>
   );
 }
@@ -246,7 +229,7 @@ export function AdminAi() {
   const errors = a.usage.filter((u) => u.status === "error").length;
   return (
     <div>
-      <PageTitle title="API هوش مصنوعی" sub={"مدل‌ها و قیمت‌ها، همگام‌سازی با سرویس‌دهنده و گزارش مصرف. سرویس‌دهنده: " + (a.upstream === "http" ? "متصل (" + "AI_UPSTREAM_URL" + ")" : "AI_UPSTREAM_KEY تنظیم نشده (فقط در حالت نمایشی: شبیه‌ساز)")} />
+      <PageTitle title="API هوش مصنوعی" sub={"مدل‌ها و قیمت‌ها از OpenRouter، همگام‌سازی و گزارش مصرف. اتصال: " + (a.upstream === "http" ? "برقرار" : "کلید OPENROUTER_API_KEY تنظیم نشده (فقط در حالت نمایشی: شبیه‌ساز)")} />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-4">
         <StatCard icon="activity" label="درخواست امروز" value={a.stats.todayCount} />
         <StatCard icon="wallet" label="درآمد امروز" value={a.stats.todaySpend} suffix="تومان" />
@@ -266,27 +249,75 @@ export function AdminAi() {
   );
 }
 
+const ADMIN_PAGE = 30;
+const usd = (n: number) => "$" + (n >= 1 ? n.toFixed(2) : n >= 0.01 ? n.toFixed(3) : n.toPrecision(2));
+
+function OpenRouterCard() {
+  const { notify } = useApp();
+  const [cfg, setCfg] = useState<AiAdminConfig | null>(null);
+  const [f, setF] = useState({ usdRate: "", markup: "", autoSync: true });
+  const apply = (c: AiAdminConfig) => { setCfg(c); setF({ usdRate: String(c.usdRate), markup: String(c.markup), autoSync: c.autoSync }); };
+  const load = () => api.ai.adminConfig().then(apply);
+  useEffect(() => { api.ai.adminConfig().then(apply).catch(() => {}); }, []);
+  if (!cfg) return <Card title="OpenRouter" icon="plug"><p className="text-sm text-white/55">در حال بارگذاری…</p></Card>;
+  const dirty = num(f.usdRate) !== cfg.usdRate || Number(f.markup || 0) !== cfg.markup || f.autoSync !== cfg.autoSync;
+  const last = cfg.lastSync;
+  return (
+    <Card title="اتصال و قیمت‌گذاری OpenRouter" icon="plug">
+      <div className="flex flex-wrap gap-2 mb-3">
+        {cfg.openRouter ? <Badge tone="green" dot>سرویس‌دهنده: OpenRouter</Badge> : <Badge tone="amber">سرویس‌دهنده دیگر: <span dir="ltr">{cfg.base}</span></Badge>}
+        {cfg.keySet ? <Badge tone="green">کلید OPENROUTER_API_KEY تنظیم شده</Badge> : <Badge tone="red">کلید تنظیم نشده؛ درخواست‌ها {a11yDemo()}</Badge>}
+      </div>
+      {!cfg.keySet && <p className="text-xs text-amber-200/90 leading-6 mb-3">کلید را از openrouter.ai › Keys بسازید و روی سرور با <code dir="ltr">sudo gereh ai-key</code> (یا متغیر OPENROUTER_API_KEY در ‎.env) ذخیره کنید. کلید فقط روی سرور می‌ماند و هرگز در مرورگر یا پایگاه داده قرار نمی‌گیرد.</p>}
+      <p className="text-sm text-white/65 leading-7">قیمت هر مدل = قیمت OpenRouter به دلار × نرخ دلار × (۱ + درصد سود). با تغییر نرخ یا سود، قیمت همه مدل‌های OpenRouter بی‌درنگ بازمحاسبه می‌شود. درخواست‌هایی که OpenRouter هزینه واقعی‌شان را اعلام می‌کند (کانتکست طولانی، جست‌وجوی وب، تصویر، صوت) با همان هزینه واقعی حساب می‌شوند.</p>
+      <div className="grid sm:grid-cols-3 gap-3 mt-3">
+        <Field label="نرخ دلار (تومان)"><input inputMode="numeric" value={f.usdRate ? fa(num(f.usdRate)) : ""} onChange={(e) => setF({ ...f, usdRate: String(num(e.target.value)) })} className={INPUT + " tabular"} /></Field>
+        <Field label="درصد سود روی قیمت OpenRouter" hint="۰ = دقیقاً قیمت OpenRouter"><input inputMode="decimal" value={f.markup} onChange={(e) => setF({ ...f, markup: e.target.value.replace(/[^\d.]/g, "") })} className={INPUT + " tabular"} /></Field>
+        <div className="flex items-end gap-2 pb-2"><Switch on={f.autoSync} onChange={(v) => setF({ ...f, autoSync: v })} label="همگام‌سازی خودکار" /><span className="text-xs text-white/65">همگام‌سازی خودکار هر ۶ ساعت</span></div>
+      </div>
+      <div className="flex flex-wrap gap-2 mt-3">
+        <AsyncButton disabled={!dirty || num(f.usdRate) < 10_000} className={BTN_P + BTN_MD} onClick={async () => { const n = await api.ai.adminSaveConfig({ usdRate: num(f.usdRate), markup: Math.min(300, Number(f.markup) || 0), autoSync: f.autoSync }); notify(n ? fa(n) + " مدل بازقیمت‌گذاری شد" : "ذخیره شد", "circle-check"); await load(); }}>ذخیره</AsyncButton>
+        <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const r = await api.ai.adminSync(); notify(fa(r.total) + " مدل در OpenRouter؛ " + fa(r.added) + " جدید، " + fa(r.updated) + " به‌روز، " + fa(r.removed) + " غیرفعال", "refresh-cw"); await load(); }}><Icon name="refresh-cw" size={16} />همگام‌سازی همین حالا</AsyncButton>
+      </div>
+      {last && <p className={"text-[11px] mt-3 leading-6 " + (last.error ? "text-rose-300" : "text-white/55")}>آخرین همگام‌سازی: <span dir="ltr">{new Date(last.at).toLocaleString("fa-IR")}</span>{last.error ? " · ناموفق: " + last.error : " · " + fa(last.total) + " مدل، " + fa(last.added) + " جدید، " + fa(last.updated) + " به‌روز، " + fa(last.removed) + " غیرفعال، " + fa(last.aliases) + " شناسه قدیمی، " + fa(last.skipped) + " نوع پشتیبانی‌نشده (ویدیو و…)"}</p>}
+    </Card>
+  );
+}
+const a11yDemo = () => "به شبیه‌ساز می‌رود (فقط حالت نمایشی)";
+
 function AdminModels() {
   const a = useDB().ai; const { notify } = useApp();
-  const [discount, setDiscount] = useState(String(AI_DISCOUNT * 100));
   const [add, setAdd] = useState(false);
   const [q, setQ] = useState("");
-  const list = a.models.filter((m) => !q || (m.id + m.name).toLowerCase().includes(q.toLowerCase()));
+  const [kind, setKind] = useState("");
+  const [state, setState] = useState("");
+  const [vendor, setVendor] = useState("");
+  const [shown, setShown] = useState(ADMIN_PAGE);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = a.models.filter((m) => (!kind || m.kind === kind) && (!vendor || m.vendor === vendor) && (state === "" || (state === "on" ? m.active : !m.active)) && words.every((w) => (m.id + " " + m.name).toLowerCase().includes(w)));
+  const vendors = [...new Set(a.models.map((m) => m.vendor))].sort();
+  const bulk = async (on: boolean) => { const n = await api.ai.adminBulkActive(list.map((m) => m.id), on); notify(fa(n) + " مدل " + (on ? "فعال" : "غیرفعال") + " شد", "circle-check"); };
   return (
     <div className="space-y-4">
-      <Card title="قاعده قیمت‌گذاری" icon="scale">
-        <p className="text-sm text-white/65 leading-7">قیمت هر مدل = میانگین قیمت سایت‌های ایرانی، حداکثر برابر قیمت مرجع (پاستا)، منهای درصد تخفیف. با «اعمال» قیمت همه مدل‌هایی که قیمت مرجع دارند بازنویسی می‌شود.</p>
-        <div className="flex flex-wrap items-end gap-3 mt-3">
-          <Field label="درصد زیر قیمت مرجع"><input inputMode="numeric" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ""))} className={INPUT + " w-32 tabular"} /></Field>
-          <AsyncButton className={BTN_G + BTN_MD} confirmText="قیمت همه مدل‌های دارای مرجع بازنویسی می‌شود. ادامه؟" onClick={async () => { const n = await api.ai.adminApplyRule(Math.min(50, Number(discount) || 0) / 100); notify(fa(n) + " مدل بازقیمت‌گذاری شد", "tag"); }}>اعمال</AsyncButton>
-          <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const r = await api.ai.adminSync(); notify(fa(r.total) + " مدل در سرویس‌دهنده، " + fa(r.added) + " مدل جدید (غیرفعال) اضافه شد", "refresh-cw"); }}><Icon name="refresh-cw" size={16} />همگام‌سازی فهرست مدل‌ها</AsyncButton>
-          <button type="button" onClick={() => setAdd(true)} className={BTN_G + BTN_MD}><Icon name="plus" size={16} />افزودن مدل</button>
-        </div>
-      </Card>
+      <OpenRouterCard />
       <AssistantModelCard />
       <Card pad="p-3 sm:p-4" title={<span className="flex items-center gap-2">مدل‌ها <Badge>{fa(a.models.filter((m) => m.active).length)} فعال از {fa(a.models.length)}</Badge></span>}
-        action={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جست‌وجو" aria-label="جست‌وجوی مدل" className={INPUT_BASE + " h-9 w-40"} />}>
-        <div className="space-y-2">{list.map((m) => <AdminModelRow key={m.id + m.inPrice + m.outPrice + m.active} m={m} />)}</div>
+        action={<button type="button" onClick={() => setAdd(true)} className={BTN_G + BTN_SM}><Icon name="plus" size={14} />افزودن دستی</button>}>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
+          <input value={q} onChange={(e) => { setQ(e.target.value); setShown(ADMIN_PAGE); }} placeholder="جست‌وجو (نام یا شناسه)" aria-label="جست‌وجوی مدل" className={INPUT_BASE + " h-10"} />
+          <Select label="نوع" value={kind} onChange={(v) => { setKind(v); setShown(ADMIN_PAGE); }} options={[{ value: "", label: "همه انواع" }, ...AI_KINDS.map((k) => ({ value: k, label: AI_KIND_LABEL[k] }))]} />
+          <Select label="سازنده" value={vendor} onChange={(v) => { setVendor(v); setShown(ADMIN_PAGE); }} options={[{ value: "", label: "همه سازنده‌ها" }, ...vendors.map((v) => ({ value: v, label: vendorName(v) }))]} />
+          <Select label="وضعیت" value={state} onChange={(v) => { setState(v); setShown(ADMIN_PAGE); }} options={[{ value: "", label: "فعال و غیرفعال" }, { value: "on", label: "فقط فعال" }, { value: "off", label: "فقط غیرفعال" }]} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mb-3 text-xs text-white/60">
+          <span>{fa(list.length)} مدل در نتیجه</span>
+          {list.length > 0 && <>
+            <AsyncButton className={BTN_G + BTN_SM} confirmText={"همه " + fa(list.length) + " مدل این نتیجه فعال شوند؟ (مدل‌های بدون قیمت غیرفعال می‌مانند)"} onClick={() => bulk(true)}>فعال‌سازی همه</AsyncButton>
+            <AsyncButton className={BTN_G + BTN_SM} confirmText={"همه " + fa(list.length) + " مدل این نتیجه غیرفعال شوند؟"} onClick={() => bulk(false)}>غیرفعال‌سازی همه</AsyncButton>
+          </>}
+        </div>
+        <div className="space-y-2">{list.slice(0, shown).map((m) => <AdminModelRow key={m.id + m.inPrice + m.outPrice + m.unitPrice + m.active} m={m} />)}</div>
+        {list.length > shown && <button type="button" onClick={() => setShown(shown + ADMIN_PAGE * 2)} className="mt-3 w-full h-10 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] text-sm">نمایش {fa(Math.min(ADMIN_PAGE * 2, list.length - shown))} مدل دیگر از {fa(list.length - shown)}</button>}
       </Card>
       <AddModel open={add} onClose={() => setAdd(false)} />
     </div>
@@ -302,10 +333,12 @@ function AdminModelRow({ m }: { m: AiModelRow }) {
   return (
     <details className="rounded-2xl bg-white/[0.03] border border-white/[0.07] group">
       <summary className="p-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none">
-        <span className="flex flex-wrap items-center gap-2 min-w-0"><b className="text-sm">{m.name}</b><code dir="ltr" className="text-[11px] text-white/55">{m.id}</code>{m.kind !== "chat" && <Badge tone="blue">{AI_KIND_LABEL[m.kind]}</Badge>}{!m.active && <Badge tone="gray">غیرفعال</Badge>}</span>
-        <span className="text-xs tabular text-white/70">{perM(m.inPrice)} / {perM(m.outPrice)}{m.refIn ? <span className="text-white/50"> (مرجع {perM(m.refIn)} / {perM(m.refOut)})</span> : null}</span>
+        <span className="flex flex-wrap items-center gap-2 min-w-0"><b className="text-sm">{m.name}</b><code dir="ltr" className="text-[11px] text-white/55 break-all">{m.id}</code>{m.kind !== "chat" && <Badge tone="blue">{AI_KIND_LABEL[m.kind]}</Badge>}{m.source === "openrouter" ? <Badge>OpenRouter</Badge> : m.upstream && m.upstream !== m.id ? <Badge tone="gray">شناسه قدیمی ← <span dir="ltr">{m.upstream}</span></Badge> : null}{!m.active && <Badge tone="gray">غیرفعال</Badge>}</span>
+        <span className="text-xs tabular text-white/70">{AI_KIND_PRICE[m.kind].unit ? perM(m.unitPrice) : perM(m.inPrice) + (AI_KIND_PRICE[m.kind].out ? " / " + perM(m.outPrice) : "")}{m.usd ? <span className="text-white/50" dir="ltr"> ({m.usd.variable ? "variable" : m.usd.free ? "free" : AI_KIND_PRICE[m.kind].unit ? usd(m.usd.unit) : usd(m.usd.in * 1e6) + (AI_KIND_PRICE[m.kind].out ? " / " + usd(m.usd.out * 1e6) : "") + " per 1M"})</span> : null}</span>
       </summary>
       <div className="px-3 pb-3 space-y-3">
+        {m.description && <p dir="ltr" className="text-[11px] text-white/55 leading-5 text-start">{m.description}</p>}
+        {m.source === "openrouter" && <p className="text-[11px] text-white/50 leading-5">قیمت این مدل با هر همگام‌سازی از OpenRouter بازنویسی می‌شود؛ برای قیمت متفاوت، نرخ دلار یا درصد سود را تغییر دهید.</p>}
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {inp("name", "نام نمایشی", false)}
           {inp("upstream", "شناسه نزد سرویس‌دهنده")}

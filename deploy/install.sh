@@ -283,10 +283,9 @@ PAAS_UPLOAD_DIR=$APP_DIR/shared/paas-uploads
 # GEO_PDNS=http://NS1_IP:8081|API_KEY
 # GEO_NAMESERVERS=ns1.gereh.net,ns2.gereh.net
 
-# ---- AI API (OpenAI-compatible upstream; without a key answers are simulated) ----
+# ---- AI API on OpenRouter (without a key answers are simulated) ----
 # set the key with «sudo gereh ai-key» and the host with «sudo gereh ai-domain api.gereh.dev»
-# AI_UPSTREAM_URL=https://codecraftapi.com/v1
-# AI_UPSTREAM_KEY=
+# OPENROUTER_API_KEY=
 # AI_API_BASE=https://api.gereh.dev
 
 # ---- package mirror (deploy/mirror/README.md) ----

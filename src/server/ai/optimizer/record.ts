@@ -8,6 +8,7 @@ import { costs } from "./analytics";
 import { familyOf } from "./cache";
 import type { OptCall } from "./call";
 import { familiesOf, noteCacheHit, optimizerSettings, updateCalibration } from "./config";
+import { aiConfig } from "../openrouter";
 import { answerLanguageOk } from "./language";
 
 export type RecordInput = {
@@ -30,7 +31,8 @@ export async function recordOptEvent(db: DB, i: RecordInput) {
     const c = costs({
       cost: { in: i.model.costIn ?? 0, out: i.model.costOut ?? 0 }, sale: { in: i.model.inPrice, out: i.model.outPrice },
       cache: { read: fam?.read ?? 1, write: fam?.write ?? 1 }, usage, originalIn: i.billedIn,
-      ...(u?.cost !== undefined ? { reportedUsd: u.cost, usdToman: s.usdToman } : {}),
+      // the optimizer's own rate if the admin set one, else the AI pricing rate (src/server/ai/openrouter.ts)
+      ...(u?.cost !== undefined ? { reportedUsd: u.cost, usdToman: s.usdToman || (await aiConfig(db)).usdRate } : {}),
     });
     const hit = usage.cached > 0;
     const langMismatch = !!r.expectLanguage && typeof i.answer === "string" && !answerLanguageOk(i.answer, r.expectLanguage);

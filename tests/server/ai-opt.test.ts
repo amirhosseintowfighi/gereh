@@ -1,6 +1,7 @@
 /* Token optimizer end to end: the public API (optimized when the admin says so, invisibly: billed on and shown the original size), cached
    tokens read and recorded, streaming passthrough, fallbacks, the assistant engine, analytics, settings and
    the admin-triggered live benchmark within its budget. A scripted upstream records what was sent. */
+import { AI_USD_RATE } from "@/lib/openrouter";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { costOf } from "@/lib/ai";
@@ -98,8 +99,9 @@ describe("public API", () => {
     const [e] = await events();
     expect(e).toMatchObject({ feature: "api", changed: false, origEst: e.optEst, actualIn: 9000, cachedTokens: 7000, cacheHit: true, upstreamUsdMicros: 2000 });
     expect(e.cacheBreakpoints).toBeGreaterThan(0);
-    // Gereh's actual cost: 2000 plain + 7000 cache reads at 10% of its cost price, + output
-    expect(e.actualCost).toBeCloseTo((2000 * 400_000 + 7000 * 400_000 * 0.1 + 30 * 800_000) / 1e6, 4);
+    // Gereh's actual cost is what the provider reported (usage.cost, $0.002) at the AI pricing rate
+    expect(e.costSource).toBe("reported");
+    expect(e.actualCost).toBeCloseTo(0.002 * AI_USD_RATE, 4);
     expect(e.actualCost).toBeLessThan(e.charged);
   });
 

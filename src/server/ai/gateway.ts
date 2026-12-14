@@ -21,6 +21,7 @@ import { AppError } from "../util";
 import { ipAllowed } from "../inquiry/service";
 import { embeddings, imageEdits, imageGenerations, isAiError, rerank, speech, transcriptions, type Out } from "./endpoints";
 import { hitOut, kbQuery } from "./kb";
+import { withoutAliases } from "@/lib/openrouter";
 import { aiErr, authenticateKey, keyCaller, resolveModel, runChat, type AiError, type Caller, type Format, type Renderer } from "./service";
 import {
   AnthropicStream, anthropicToChat, ChatStream, chatToAnthropic, chatToGemini, chatToResponses, geminiToChat, GeminiStream, ResponsesStream, responsesToChat, type ChatRequest,
@@ -91,11 +92,13 @@ export async function gateway(d: DB, req: Request, path: string): Promise<Respon
     }
 
     if (req.method === "GET" && (path === "v1/models" || path === "v1beta/models")) {
-      const all = (await d.select().from(aiModels).where(eq(aiModels.active, true)).orderBy(asc(aiModels.position))).filter((m) => !key.models.length || key.models.includes(m.id));
+      const rows = await d.select().from(aiModels).where(eq(aiModels.active, true)).orderBy(asc(aiModels.position), asc(aiModels.id));
+      // a key limited to some models lists exactly those ids; otherwise older alias ids are not listed twice
+      const all = key.models.length ? rows.filter((m) => key.models.includes(m.id)) : withoutAliases(rows);
       const list = all.filter((m) => m.kind === "chat");
       if (format === "gemini") return Response.json({ models: list.map((m) => ({ name: "models/" + m.id, displayName: m.name, inputTokenLimit: m.context, outputTokenLimit: 65536, supportedGenerationMethods: ["generateContent", "streamGenerateContent"] })) }, { headers: H });
       if (req.headers.get("anthropic-version")) return Response.json({ data: list.map((m) => ({ type: "model", id: m.id, display_name: m.name, created_at: "2025-01-01T00:00:00Z" })), has_more: false, first_id: list[0]?.id ?? null, last_id: list.at(-1)?.id ?? null }, { headers: H });
-      return Response.json({ object: "list", data: all.map((m) => ({ id: m.id, object: "model", created: 1735689600, owned_by: m.vendor, kind: m.kind, context_length: m.context, pricing: m.kind === "chat" ? { input_toman_per_million: m.inPrice, output_toman_per_million: m.outPrice } : m.kind === "embedding" ? { input_toman_per_million: m.inPrice } : m.kind === "tts" ? { toman_per_million_characters: m.inPrice } : m.kind === "image" ? { toman_per_image: m.unitPrice } : m.kind === "stt" ? { toman_per_minute: m.unitPrice } : { toman_per_thousand_searches: m.unitPrice } })) }, { headers: H });
+      return Response.json({ object: "list", data: all.map((m) => ({ id: m.id, object: "model", created: 1735689600, owned_by: m.vendor, name: m.name, kind: m.kind, context_length: m.context, vision: m.vision, tools: m.tools, pricing: m.kind === "chat" ? { input_toman_per_million: m.inPrice, output_toman_per_million: m.outPrice } : m.kind === "embedding" ? { input_toman_per_million: m.inPrice } : m.kind === "tts" ? { toman_per_million_characters: m.inPrice } : m.kind === "image" ? { toman_per_image: m.unitPrice } : m.kind === "stt" ? { toman_per_minute: m.unitPrice } : { toman_per_thousand_searches: m.unitPrice } })) }, { headers: H });
     }
     if (req.method !== "POST") return fail(format, aiErr(404, "not_found", "مسیر پشتیبانی نمی‌شود. مستندات: https://gereh.net/docs/ai-api"));
     if (Number(req.headers.get("content-length") || 0) > MAX_BODY) return fail(format, aiErr(413, "request_too_large", "حجم درخواست بیش از ۱۶ مگابایت است."));
@@ -133,7 +136,8 @@ export async function gateway(d: DB, req: Request, path: string): Promise<Respon
       const c = anthropicToChat(body);
       return Response.json({ input_tokens: estimateTokens(JSON.stringify(c.messages).length + (c.tools ? JSON.stringify(c.tools).length : 0)) }, { headers: H });
     } else {
-      const m = /^v1beta\/models\/([^/:]+):(generateContent|streamGenerateContent)$/.exec(path);
+      // OpenRouter ids hold "/" and ":" (anthropic/claude-opus-5.5, …:free): the method is after the last colon
+      const m = /^v1beta\/models\/(.+):(generateContent|streamGenerateContent)$/.exec(path);
       if (!m) return fail(format, aiErr(404, "not_found", "مسیر پشتیبانی نمی‌شود. مستندات: https://gereh.net/docs/ai-api"));
       format = "gemini"; model = decodeURIComponent(m[1]);
       chat = geminiToChat(body, model);

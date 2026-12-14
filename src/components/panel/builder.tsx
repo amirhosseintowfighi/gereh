@@ -1,4 +1,5 @@
 "use client";
+import { modelOptions } from "@/lib/ai";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -59,7 +60,7 @@ export function BuildHome() {
               <div className="flex flex-wrap items-center gap-2">
                 <Tabs size="sm" label="نوع پروژه" value={stack} onChange={(v) => setStack(v as typeof stack)} options={[{ id: "auto", label: "خودکار" }, ...BUILDER_STACKS.map((s) => ({ id: s.id, label: s.label, icon: s.icon }))]} />
                 <div className="w-40 max-w-full"><Select label="زبان سایت" value={language} onChange={setLanguage} options={LANGUAGE_OPTIONS} /></div>
-                {models.length > 1 && <div className="w-44 max-w-full"><Select label="مدل" value={modelId} onChange={setModel} options={models.map((m) => ({ value: m.id, label: m.name }))} /></div>}
+                {models.length > 1 && <div className="w-44 max-w-full"><Select label="مدل" value={modelId} onChange={setModel} options={modelOptions(models)} /></div>}
               </div>
               <button type="button" onClick={() => void start()} disabled={busy} className={BTN_P + BTN_MD}>
                 <Icon name={busy ? "loader-circle" : "sparkles"} size={16} className={busy ? "animate-spin" : ""} />بساز
@@ -266,7 +267,7 @@ export function BuildStudio({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="hidden xl:inline-flex items-center gap-1 text-xs text-white/55 px-2"><Icon name="wallet" size={14} />هزینه AI: <b className="text-white/80 tabular">{toman(v.spent)}</b></span>
-          {models.length > 1 && <div className="w-40 hidden sm:block"><Select label="مدل" value={modelId} onChange={async (m) => { await api.builder.update(v.id, { model: m }); await load(); }} options={models.map((m) => ({ value: m.id, label: m.name }))} /></div>}
+          {models.length > 1 && <div className="w-40 hidden sm:block"><Select label="مدل" value={modelId} onChange={async (m) => { await api.builder.update(v.id, { model: m }); await load(); }} options={modelOptions(models)} /></div>}
           <button type="button" onClick={() => setModal("versions")} className={BTN_G + BTN_MD} title="تاریخچه نسخه‌ها"><Icon name="history" size={16} />نسخه {fa(v.version)}</button>
           {v.liveUrl && <a href={v.liveView ?? v.liveUrl} target="_blank" rel="noopener noreferrer" className={BTN_G + BTN_MD + " max-w-[13rem]"} title={v.liveUrl} aria-label={"باز کردن " + v.liveUrl}><Icon name="globe" size={16} className="text-emerald-300" /><span dir="ltr" className="truncate max-sm:hidden">{v.liveUrl.replace("https://", "")}</span></a>}
           <Menu label="بیشتر" triggerClass={BTN_G + " h-10 w-10"} trigger={<Icon name="ellipsis-vertical" size={16} />} items={[

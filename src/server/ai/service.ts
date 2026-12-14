@@ -15,11 +15,12 @@ import { OptCall } from "./optimizer/call";
 import { recordOptEvent } from "./optimizer/record";
 import type { Feature } from "./optimizer/types";
 import { genId, readChat, readSSE, readUsage, type ChatRequest, type ChatResult, type ChatUsage } from "./translate";
+import { chargeOfUsd } from "./openrouter";
 import { aiUpstream, routeHeaders } from "./upstream";
 
 export const seedAiModels = (db: DB | Tx) =>
   db.insert(aiModels).values(AI_MODELS.map((m, i) => ({
-    id: m.id, name: m.name, vendor: m.vendor, context: m.context, vision: !!m.vision,
+    id: m.id, name: m.name, vendor: m.vendor, context: m.context, vision: !!m.vision, upstream: m.upstream ?? "",
     inPrice: rulePrice(m.ref[0]), outPrice: rulePrice(m.ref[1]), refIn: m.ref[0], refOut: m.ref[1], position: i,
   }))).onConflictDoNothing();
 
@@ -68,7 +69,7 @@ export async function resolveModel(db: DB, id: string, allowed: string[], kind: 
   let online = false;
   if (!m && id.endsWith(ONLINE) && kind === "chat") { [m] = await db.select().from(aiModels).where(eq(aiModels.id, id.slice(0, -ONLINE.length))); online = !!m; }
   if (!m || !m.active) return aiErr(404, "model_not_found", "مدل «" + id + "» وجود ندارد یا غیرفعال است. فهرست مدل‌ها: GET /v1/models");
-  if (allowed.length && !allowed.includes(m.id) && !allowed.includes(id)) return aiErr(403, "model_not_allowed", "این کلید اجازه استفاده از مدل «" + id + "» را ندارد.");
+  if (allowed.length && !allowed.includes(m.id) && !allowed.includes(id) && !(m.upstream && allowed.includes(m.upstream))) return aiErr(403, "model_not_allowed", "این کلید اجازه استفاده از مدل «" + id + "» را ندارد.");
   if (m.kind !== kind) return aiErr(400, "wrong_model_kind", "مدل «" + id + "» از نوع «" + AI_KIND_LABEL[m.kind] + "» است؛ مسیر آن " + AI_KIND_PATH[m.kind] + " است.");
   return online ? { ...m, id, upstream: (m.upstream || m.id) + ONLINE } : m;
 }
@@ -214,12 +215,15 @@ export async function runChat(c: Ctx): Promise<RunResult> {
   // the admin decides whether customers' requests are optimized (policy.ts); either way the customer is billed on, and
   // shown, the size of the request they sent — the optimization is invisible to them
   const opt = new OptCall(c.feature ?? (caller.keyId ? "api" : "playground"));
-  const settle = (status: "success" | "error" | "cancelled", r: ChatResult | null, outChars: number, error = "") => {
+  const settle = async (status: "success" | "error" | "cancelled", r: ChatResult | null, outChars: number, error = "") => {
     if (status === "error") return meter.close("error", { error });
     const estimated = !r?.usage;
     const inT = opt.billedIn(r?.usage, inEst), outT = r?.usage?.completion_tokens ?? estimateTokens(outChars);
+    // the list price on the request as sent, or what the provider actually charged (usage.cost: long-context
+    // tiers, web search, server tools), whichever is more
+    const charged = Math.max(costOf(inT, outT, model), await chargeOfUsd(db, r?.usage?.cost));
     return meter.close(status, {
-      inTokens: inT, outTokens: outT, charged: costOf(inT, outT, model), estimated, error, usage: r?.usage ?? null, opt,
+      inTokens: inT, outTokens: outT, charged, estimated, error, usage: r?.usage ?? null, opt,
       finish: r ? (r.toolCalls.length ? "tool_calls" : r.finish) : "",
       request: c.chat.messages, response: r ? r.text + (r.toolCalls.length ? "\n" + JSON.stringify(r.toolCalls) : "") : "",
     });
@@ -232,7 +236,7 @@ export async function runChat(c: Ctx): Promise<RunResult> {
     return { prompt_tokens: prompt, completion_tokens: u.completion_tokens };
   };
 
-  const upstreamReq: ChatRequest = { ...c.chat, model: model.upstream || model.id, ...(c.chat.stream ? { stream_options: { include_usage: true } } : {}) };
+  const upstreamReq: ChatRequest = { ...scrubBody(c.chat), model: model.upstream || model.id, ...(c.chat.stream ? { stream_options: { include_usage: true } } : {}) } as ChatRequest;
   const abort = new AbortController();
   let res: Response;
   try {
@@ -284,6 +288,13 @@ export async function runChat(c: Ctx): Promise<RunResult> {
     async cancel() { abort.abort(); const r = result(); await settle(r.text || r.toolCalls.length ? "cancelled" : "error", r, outChars(), "client cancelled"); },
   });
   return { kind: "stream", stream, requestId };
+}
+
+/** fields that would let a request reach a model other than the one it is billed for (OpenRouter's
+    fallback list, router presets) never go upstream */
+export function scrubBody<T extends Record<string, unknown>>(b: T): T {
+  const { models: _m, route: _r, preset: _p, ...rest } = b as Record<string, unknown>;
+  return rest as T;
 }
 
 /** customer-facing error for a failed upstream call (nothing was charged) */

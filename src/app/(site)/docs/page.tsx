@@ -1,3 +1,4 @@
+import { AI_USD_RATE } from "@/lib/openrouter";
 import { JsonLd } from "@/components/json-ld";
 import { DocsHub, type HubItem } from "@/components/site/docs-hub";
 import { PageHeader } from "@/components/site/page-header";
@@ -25,7 +26,7 @@ export const metadata = pageMeta({
 const ENV: GuideEnv = { site: SITE_URL, storageEndpoint: "", storageRegion: "", mirror: "" };
 const STANDALONE: Record<string, () => string> = {
   api: () => API_DOCS, paas: () => PAAS_DOCS, "geo-dns": () => GEO_DOCS,
-  mcp: () => mcpDocs(SITE_URL, MCP_TOOLS), "ai-api": () => aiDocs(SITE_URL, []), inquiry: () => inquiryDocs(SITE_URL, {}),
+  mcp: () => mcpDocs(SITE_URL, MCP_TOOLS), "ai-api": () => aiDocs(SITE_URL, [], AI_USD_RATE), inquiry: () => inquiryDocs(SITE_URL, {}),
 };
 const sections = (body: string) => headings(body).map((h) => h.text).join(" ");
 

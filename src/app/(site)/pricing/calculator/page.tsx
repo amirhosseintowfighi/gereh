@@ -6,6 +6,7 @@ import { fa } from "@/lib/format";
 import { pageMeta } from "@/lib/seo";
 import type { CalcCatalog } from "@/lib/vps-billing";
 import { db } from "@/server/ctx";
+import { withoutAliases } from "@/lib/openrouter";
 import * as t from "@/server/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ async function load(): Promise<CalcCatalog> {
     { group: "dbs", label: "پایگاه داده", icon: "database", unit: "پایگاه", items: paas.filter((p) => p.kind === "db").map((p) => ({ id: p.id, name: p.name, monthly: p.price, meta: fa(p.ramMb) + " مگ رم، " + fa(p.diskGb) + " گیگ" })) },
     { group: "storage", label: "فضای ذخیره‌سازی", icon: "hard-drive", unit: "باکت", items: storage.map((p) => ({ id: p.id, name: p.name, monthly: p.price, meta: fa(p.sizeGb) + " گیگابایت" })) },
     { group: "mail", label: "سرویس ایمیل", icon: "mail", unit: "دامنه", items: mail.map((p) => ({ id: p.id, name: p.name, monthly: p.price, meta: fa(p.mailboxes) + " صندوق، " + fa(p.monthlyLimit) + " ارسال در ماه" })) },
-    { group: "ai", label: "API هوش مصنوعی", icon: "bot", unit: "میلیون توکن ورودی + خروجی در ماه", items: ai.filter((m) => (m as { active?: boolean }).active !== false).map((m) => ({ id: m.id, name: m.name, monthly: m.inPrice + m.outPrice, meta: "ورودی " + fa(m.inPrice) + "، خروجی " + fa(m.outPrice) + " تومان در هر میلیون" })) },
+    { group: "ai", label: "API هوش مصنوعی", icon: "bot", unit: "میلیون توکن ورودی + خروجی در ماه", items: withoutAliases(ai).filter((m) => m.active && m.kind === "chat").sort((a, b) => a.position - b.position).slice(0, 80).map((m) => ({ id: m.id, name: m.name, monthly: m.inPrice + m.outPrice, meta: "ورودی " + fa(m.inPrice) + "، خروجی " + fa(m.outPrice) + " تومان در هر میلیون" })) },
     { group: "geo", label: "Geo DNS", icon: "radar", unit: "دامنه", items: geo.map((p) => ({ id: p.id, name: p.name, monthly: p.price, meta: fa(p.records) + " رکورد" + (p.healthChecks ? "، failover" : "") })) },
   ];
   return out.filter((g) => g.items.length);
