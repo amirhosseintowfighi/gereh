@@ -12,7 +12,8 @@ export const WP_PLANS: WpPlan[] = [
 ];
 export const wpPlanOf = (id: string | null | undefined) => WP_PLANS.find((p) => p.id === id);
 
-export const WP_IMAGE = "wordpress:6.7-php8.3-apache";
+/** newest WordPress line (7.2.x patches follow the tag) on PHP 8.4; existing sites update themselves from wp-admin */
+export const WP_IMAGE = "wordpress:7.2-php8.4-apache";
 /** WordPress behind the platform's TLS proxy must see HTTPS, or wp-admin loops on redirects */
 export const WP_CONFIG_EXTRA = "if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strpos($_SERVER['HTTP_X_FORWARDED_PROTO'], 'https') !== false) { $_SERVER['HTTPS'] = 'on'; }\ndefine('DISALLOW_FILE_EDIT', true);";
 

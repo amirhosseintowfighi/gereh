@@ -30,7 +30,7 @@ describe("managed WordPress", () => {
     const id = await call<string>("wp.create", { name: "my-blog", plan: "eco", uploadId: up.body.result.uploadId, keepUrl: false });
     await settle();
     const s = await site(id);
-    expect(s).toMatchObject({ product: "wordpress", wpPlan: "eco", status: "running", diskGb: 10, diskMount: "/var/www/html", image: "wordpress:6.7-php8.3-apache" });
+    expect(s).toMatchObject({ product: "wordpress", wpPlan: "eco", status: "running", diskGb: 10, diskMount: "/var/www/html", image: "wordpress:7.2-php8.4-apache" });
     expect(s.jobs.find((j) => j.kind === "import")).toMatchObject({ status: "succeeded" });
     const row = (await (await db()).select().from(paasApps).where(eq(paasApps.id, id)))[0];
     const spec = await appSpec(await db(), row);

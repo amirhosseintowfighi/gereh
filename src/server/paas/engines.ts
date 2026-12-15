@@ -303,6 +303,14 @@ export const MY_REPAIR = [
   "q() { printf %s \"$1\" | sed -e 's/\\\\/\\\\\\\\/g' -e \"s/'/''/g\"; }",
   "u=$(q \"$U\") p=$(q \"$P\") r=$(q \"$R\") n=$(printf %s \"$N\" | sed 's/`/``/g')",
   '"$C" -uroot -e "CREATE DATABASE IF NOT EXISTS \\`$n\\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS \'$u\'@\'%\' IDENTIFIED BY \'$p\'; ALTER USER \'$u\'@\'%\' IDENTIFIED BY \'$p\'; GRANT ALL PRIVILEGES ON \\`$n\\`.* TO \'$u\'@\'%\'; CREATE USER IF NOT EXISTS \'root\'@\'%\' IDENTIFIED BY \'$r\'; ALTER USER \'root\'@\'%\' IDENTIFIED BY \'$r\'; GRANT ALL PRIVILEGES ON *.* TO \'root\'@\'%\' WITH GRANT OPTION; DROP USER IF EXISTS \'root\'@\'127.0.0.1\', \'root\'@\'::1\'; ALTER USER \'root\'@\'localhost\' IDENTIFIED BY \'$r\'; FLUSH PRIVILEGES;"',
+  // MariaDB's readiness check (healthcheck.sh) signs in as `healthcheck` from a file the skipped setup never
+  // wrote; without it the database stops being Ready the moment root has a password
+  'if [ "$2" = MARIADB ] && [ ! -s /var/lib/mysql/.my-healthcheck.cnf ]; then',
+  '  H=$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)',
+  "  \"$C\" -uroot -p\"$R\" -e \"CREATE USER IF NOT EXISTS healthcheck@localhost IDENTIFIED BY '$H'; ALTER USER healthcheck@localhost IDENTIFIED BY '$H'; CREATE USER IF NOT EXISTS healthcheck@'127.0.0.1' IDENTIFIED BY '$H'; ALTER USER healthcheck@'127.0.0.1' IDENTIFIED BY '$H'; CREATE USER IF NOT EXISTS healthcheck@'::1' IDENTIFIED BY '$H'; ALTER USER healthcheck@'::1' IDENTIFIED BY '$H'; GRANT USAGE ON *.* TO healthcheck@localhost, healthcheck@'127.0.0.1', healthcheck@'::1'; FLUSH PRIVILEGES;\"",
+  '  (umask 077; printf "[mariadb-client]\\nport=3306\\nsocket=/run/mysqld/mysqld.sock\\nuser=healthcheck\\npassword=%s\\n" "$H" > /var/lib/mysql/.my-healthcheck.cnf)',
+  '  chown mysql:mysql /var/lib/mysql/.my-healthcheck.cnf 2>/dev/null || true',
+  'fi',
   'echo "finished the interrupted first-start setup"',
 ].join("\n");
 
