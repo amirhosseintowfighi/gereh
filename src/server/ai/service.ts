@@ -9,7 +9,7 @@ import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { AI_KIND_LABEL, AI_KIND_PATH, AI_MODELS, costOf, estimateTokens, rulePrice, type AiKind } from "@/lib/ai";
 import { fa } from "@/lib/format";
 import type { DB, Tx } from "../db/client";
-import { aiBodies, aiKeys, aiModels, aiProjects, aiSettings, aiUsage, platformAiUsage, transactions, users } from "../db/schema";
+import { aiBodies, aiKeys, aiModels, aiProjects, aiSettings, aiUsage, platformAiUsage, teamMembers, transactions, users } from "../db/schema";
 import { rid, sha256 } from "../util";
 import { OptCall } from "./optimizer/call";
 import { recordOptEvent } from "./optimizer/record";
@@ -29,12 +29,12 @@ const token = (n: number) => [...randomBytes(n)].map((b) => ALNUM[b % ALNUM.leng
 
 export type KeyInput = { name: string; models: string[]; dailyCap: number; monthlyCap: number; rpm: number; expiresDays: number; ips?: string[]; routing?: string; projectId?: string | null };
 /** creates a key; the full key is returned once and only its hash is stored */
-export async function createKey(db: DB | Tx, userId: string, k: KeyInput) {
+export async function createKey(db: DB | Tx, userId: string, k: KeyInput, createdBy: string | null = null) {
   const key = "gk-" + token(40), id = rid("AK");
   await db.insert(aiKeys).values({
     id, userId, name: k.name, hash: sha256(key), prefix: key.slice(0, 7) + "…" + key.slice(-4), models: k.models,
     dailyCap: k.dailyCap, monthlyCap: k.monthlyCap, rpm: k.rpm, expiresAt: k.expiresDays ? new Date(Date.now() + k.expiresDays * 86400_000) : null,
-    ips: k.ips ?? [], routing: k.routing ?? "", projectId: k.projectId ?? null,
+    ips: k.ips ?? [], routing: k.routing ?? "", projectId: k.projectId ?? null, createdBy,
   });
   return { id, key };
 }
@@ -52,6 +52,11 @@ export function tehranStarts(now = Date.now()) {
   const day = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()) - off;
   const month = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), 1) - off;
   return { day: new Date(day), month: new Date(month) };
+}
+/** a member's AI spend in this account since `since` (their keys and their panel use) */
+export async function memberSpent(db: DB, ownerId: string, memberId: string, since: Date) {
+  const [r] = await db.select({ s: sql<number>`coalesce(sum(${aiUsage.charged}), 0)::bigint` }).from(aiUsage).where(and(eq(aiUsage.userId, ownerId), eq(aiUsage.memberId, memberId), gte(aiUsage.createdAt, since)));
+  return Number(r?.s ?? 0);
 }
 async function spent(db: DB, col: typeof aiUsage.keyId | typeof aiUsage.projectId, id: string, since: Date) {
   const [r] = await db.select({ s: sql<number>`coalesce(sum(${aiUsage.charged}), 0)::bigint` }).from(aiUsage).where(and(eq(col, id), gte(aiUsage.createdAt, since)));
@@ -75,6 +80,8 @@ export async function resolveModel(db: DB, id: string, allowed: string[], kind: 
 }
 
 export type Caller = { userId: string; keyId: string | null; dailyCap: number; monthlyCap: number; projectId?: string | null; routing?: string; logBodies?: boolean;
+  /** a team member working in the account (their key or their panel session) and the owner's monthly limit for them */
+  memberId?: string | null; memberLimit?: number;
   /** the platform pays (platformCaller): no wallet, no customer usage row; spend goes to platform_ai_usage */
   platform?: { purpose: string; ref: string } };
 export type Format = "openai" | "responses" | "anthropic" | "gemini" | "panel" | "embeddings" | "images" | "speech" | "transcription" | "rerank" | "kb";
@@ -82,12 +89,18 @@ export type Format = "openai" | "responses" | "anthropic" | "gemini" | "panel" |
 /** the caller for an API key: its caps, project, routing and the owner's body-logging choice */
 export async function keyCaller(db: DB, key: AuthedKey): Promise<Caller> {
   const [s] = await db.select({ logBodies: aiSettings.logBodies }).from(aiSettings).where(eq(aiSettings.userId, key.userId));
-  return { userId: key.userId, keyId: key.id, dailyCap: key.dailyCap, monthlyCap: key.monthlyCap, projectId: key.projectId, routing: key.routing, logBodies: !!s?.logBodies };
+  return { userId: key.userId, keyId: key.id, dailyCap: key.dailyCap, monthlyCap: key.monthlyCap, projectId: key.projectId, routing: key.routing, logBodies: !!s?.logBodies, ...(await memberOf(db, key.userId, key.createdBy)) };
+}
+/** a member still on the team, with their limit; a key made by someone who has left counts as the owner's */
+async function memberOf(db: DB, ownerId: string, memberId: string | null | undefined) {
+  if (!memberId || memberId === ownerId) return {};
+  const [m] = await db.select({ limit: teamMembers.aiMonthlyLimit }).from(teamMembers).where(and(eq(teamMembers.ownerId, ownerId), eq(teamMembers.memberId, memberId)));
+  return m ? { memberId, memberLimit: m.limit } : {};
 }
 /** the caller for the panel (web chat, playgrounds, knowledge base): wallet only */
-export async function panelCaller(db: DB, userId: string): Promise<Caller> {
+export async function panelCaller(db: DB, userId: string, actorId?: string): Promise<Caller> {
   const [s] = await db.select({ logBodies: aiSettings.logBodies }).from(aiSettings).where(eq(aiSettings.userId, userId));
-  return { userId, keyId: null, dailyCap: 0, monthlyCap: 0, logBodies: !!s?.logBodies };
+  return { userId, keyId: null, dailyCap: 0, monthlyCap: 0, logBodies: !!s?.logBodies, ...(await memberOf(db, userId, actorId)) };
 }
 
 /** AI the platform runs for itself (e.g. «پشتیبانی AI»): metered like any request, but nobody's wallet is touched.
@@ -126,6 +139,8 @@ async function checkBudgets(db: DB, caller: Caller, reserve: number): Promise<Ai
     const [p] = await db.select().from(aiProjects).where(and(eq(aiProjects.id, caller.projectId), eq(aiProjects.userId, caller.userId)));
     if (p?.monthlyLimit && (await spent(db, aiUsage.projectId, p.id, month)) + reserve > p.monthlyLimit) return aiErr(402, "project_budget_exceeded", "سقف هزینه ماهانه پروژه «" + p.name + "» پر شده است.");
   }
+  if (caller.memberId && caller.memberLimit && (await memberSpent(db, caller.userId, caller.memberId, month)) + reserve > caller.memberLimit)
+    return aiErr(402, "member_budget_exceeded", "سقف هزینه ماهانه هوش مصنوعی که صاحب حساب برای شما گذاشته پر شده است.");
   return null;
 }
 
@@ -149,7 +164,7 @@ export async function openMeter(db: DB, o: { caller: Caller; model: ResolvedMode
   const requestId = genId("req_"), t0 = Date.now();
   const log = (status: typeof aiUsage.$inferInsert.status, r: Close) =>
     db.insert(aiUsage).values({
-      id: requestId, userId: caller.userId, keyId: caller.keyId, projectId: caller.projectId ?? null, model: model.id, format: o.format, stream: !!o.stream, status,
+      id: requestId, userId: caller.userId, keyId: caller.keyId, projectId: caller.projectId ?? null, memberId: caller.memberId ?? null, model: model.id, format: o.format, stream: !!o.stream, status,
       inTokens: r.inTokens ?? 0, outTokens: r.outTokens ?? 0, units: r.units ?? 0, estimated: !!r.estimated, charged: r.charged ?? 0, billed: !r.charged,
       latencyMs: Date.now() - t0, error: (r.error ?? "").slice(0, 300), finish: (r.finish ?? "").slice(0, 40),
       sentTokens: r.usage?.prompt_tokens ?? 0, cachedTokens: r.usage?.cached_tokens ?? 0,

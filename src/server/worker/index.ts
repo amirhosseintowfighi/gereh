@@ -12,7 +12,7 @@ import { onOpenRouter } from "../ai/provider";
 import { hourly, overdue, reminders, renewals } from "./billing";
 import { collectUsage, notifySend, purgeOld, reconcile, ticketSla, usageAlerts } from "./ops";
 import { settleAi } from "../ai/service";
-import { lowBalanceAlerts, purgeAiLogs } from "../ai/reports";
+import { capAlerts, lowBalanceAlerts, purgeAiLogs } from "../ai/reports";
 import { autoAlerts, sendBatch } from "../campaigns";
 import { settleInquiry } from "../inquiry/service";
 import { geoBilling, geoHealth, geoNsCheck } from "./geo";
@@ -73,7 +73,7 @@ const handlers: Record<JobType, Handler> = {
   // «حالت مدیریت» alerts to staff chats (src/server/bots/staff.ts); lazy: the bot modules reach the RPC registry
   "bot.staff": async (db, p) => { const { sendStaffAlert } = await import("../bots/staff"); await sendStaffAlert(db, p as unknown as import("../bots/staff").StaffAlert); },
   "pay.sweep": async (db) => { const { sweepPayments } = await import("../rpc/billing"); await sweepPayments(db); },
-  "ai.settle": async (db) => { await settleAi(db); await lowBalanceAlerts(db); await purgeAiLogs(db); },
+  "ai.settle": async (db) => { await settleAi(db); await lowBalanceAlerts(db); await capAlerts(db); await purgeAiLogs(db); },
   "geo.billing": (db) => geoBilling(db),
   "geo.health": (db) => geoHealth(db),
   "geo.ns": (db, p) => geoNsCheck(db, p as never),

@@ -10,6 +10,7 @@
    Runs from the admin panel and every few hours from the worker (job ai.sync). The model list is public,
    so the sync needs no key; serving requests does (OPENROUTER_API_KEY). */
 import "server-only";
+import { priceChangeNotices, snapPrices } from "./price-notices";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { isPriced } from "@/lib/ai";
 import { DEFAULT_PRICING, OPENROUTER_API, orRow, priceFromUsd, usdToToman, type AiPricing, type OrModel } from "@/lib/openrouter";
@@ -18,7 +19,9 @@ import { aiModels, kv } from "../db/schema";
 
 const KEY = "ai:pricing";
 
-export type AiSyncReport = { at: string; total: number; added: number; updated: number; removed: number; aliases: number; skipped: number; error?: string };
+export type AiSyncReport = { at: string; total: number; added: number; updated: number; removed: number; aliases: number; skipped: number; error?: string;
+  /** customers told that a model they use changed price */
+  notified?: number };
 export type AiConfig = AiPricing & {
   /** the worker refreshes the catalog every few hours */
   autoSync: boolean;
@@ -67,6 +70,7 @@ export async function syncOpenRouter(db: DB, list?: OrModel[]): Promise<AiSyncRe
     await saveAiConfig(db, { lastSync: report });
     throw e;
   }
+  const before = await snapPrices(db);
   const rows = models.map((m) => orRow(m, cfg));
   const fresh = rows.filter((r): r is NonNullable<typeof r> => !!r);
   // one row per id (OpenRouter lists each once, but stay safe)
@@ -112,15 +116,18 @@ export async function syncOpenRouter(db: DB, list?: OrModel[]): Promise<AiSyncRe
   // gone from OpenRouter: switched off (rows stay, so usage history keeps its names)
   const ids = [...byId.keys()];
   const gone = await db.update(aiModels).set({ active: false }).where(and(eq(aiModels.source, "openrouter"), eq(aiModels.active, true), ids.length ? notInArray(aiModels.id, ids) : undefined)).returning({ id: aiModels.id });
-  const report: AiSyncReport = { at: at.toISOString(), total: models.length, added, updated, removed: gone.length + retired, aliases, skipped: models.length - byId.size };
+  const notified = await priceChangeNotices(db, before).catch((e) => { console.warn("[ai] price notices", e); return 0; });
+  const report: AiSyncReport = { at: at.toISOString(), total: models.length, added, updated, removed: gone.length + retired, aliases, skipped: models.length - byId.size, notified };
   await saveAiConfig(db, { lastSync: report });
   return report;
 }
 
 /** a new rate or markup: every row with OpenRouter prices is repriced from its stored USD prices (no network) */
 export async function repriceFromUsd(db: DB, p: AiPricing) {
+  const before = await snapPrices(db);
   const rows = (await db.select({ id: aiModels.id, usd: aiModels.usd }).from(aiModels)).filter((r) => r.usd);
   for (const r of rows) await db.update(aiModels).set(priceFromUsd(r.usd!, p)).where(eq(aiModels.id, r.id));
+  await priceChangeNotices(db, before).catch((e) => console.warn("[ai] price notices", e));
   return rows.length;
 }
 

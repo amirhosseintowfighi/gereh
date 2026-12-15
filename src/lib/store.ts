@@ -296,6 +296,7 @@ export const api = {
     accept: (token: string) => rpc<{ ownerId: string }>("team.accept", token),
     setRole: (memberId: string, role: "admin" | "tech" | "billing") => rpc("team.setRole", memberId, role),
     remove: (memberId: string) => rpc("team.remove", memberId),
+    setAiLimit: (memberId: string, limit: number) => rpc("team.setAiLimit", memberId, limit),
     switchTo: (ownerId: string | null) => rpc("team.switch", ownerId),
     leave: (ownerId: string) => rpc("team.leave", ownerId),
   },

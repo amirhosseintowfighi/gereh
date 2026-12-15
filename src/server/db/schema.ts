@@ -400,6 +400,8 @@ export const teamMembers = pgTable("team_members", {
   ownerId: text("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   memberId: text("member_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   role: text("role", { enum: ["admin", "tech", "billing"] }).notNull(),
+  /** the most this member may spend on AI in a Tehran month (keys they made + the panel), Toman; 0 = no limit */
+  aiMonthlyLimit: money("ai_monthly_limit").notNull().default(0),
   createdAt: created(),
 }, (t) => [uniqueIndex("team_pair_uq").on(t.ownerId, t.memberId), index("team_member_ix").on(t.memberId)]);
 export const teamInvites = pgTable("team_invites", {
@@ -869,6 +871,8 @@ export const aiKeys = pgTable("ai_keys", {
   /** upstream routing preference sent as a header: "" | price | throughput | latency */
   routing: text("routing").notNull().default(""),
   projectId: text("project_id"),
+  /** the team member who made the key (null = the owner); their monthly AI limit covers it */
+  createdBy: text("created_by"),
 }, (t) => [uniqueIndex("ai_key_hash_uq").on(t.hash), index("ai_key_user_ix").on(t.userId)]);
 
 export const aiUsage = pgTable("ai_usage", {
@@ -898,6 +902,8 @@ export const aiUsage = pgTable("ai_usage", {
       request's input size as billed */
   sentTokens: integer("sent_tokens").notNull().default(0),
   cachedTokens: integer("cached_tokens").notNull().default(0),
+  /** the team member whose key or panel session made the request (null = the owner) */
+  memberId: text("member_id"),
 }, (t) => [index("ai_usage_user_ix").on(t.userId, t.createdAt), index("ai_usage_key_ix").on(t.keyId, t.createdAt), index("ai_usage_bill_ix").on(t.billed), index("ai_usage_project_ix").on(t.projectId, t.createdAt)]);
 
 /* ---------- Managed databases (DBaaS extras) ---------- */

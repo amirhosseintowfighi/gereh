@@ -47,7 +47,7 @@ export const aiMethods = {
     const [{ n }] = await ctx.db.select({ n: count() }).from(aiKeys).where(and(eq(aiKeys.userId, a.uid), eq(aiKeys.status, "active")));
     if (n >= 20) fail("حداکثر ۲۰ کلید فعال؛ کلیدهای بی‌استفاده را باطل کنید.");
     await checkProject(ctx, a.uid, k.projectId);
-    const r = await createKey(ctx.db, a.uid, k);
+    const r = await createKey(ctx.db, a.uid, k, a.uid !== a.user.id ? a.user.id : null);
     await logActivity(ctx.db, a.uid, "key-round", "ساخت کلید API هوش مصنوعی «" + k.name + "»", ctx.ip);
     return r.key;
   }),

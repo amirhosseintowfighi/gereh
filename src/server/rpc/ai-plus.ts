@@ -72,7 +72,7 @@ export const aiPlusMethods = {
     const a = needUser(ctx);
     const m = await resolveModel(ctx.db, model, [], "embedding");
     if (isAiError(m)) failAi(m);
-    const r = await embedTexts(ctx.db, await panelCaller(ctx.db, a.uid), m as Exclude<typeof m, { code: string }>, [query, ...texts]);
+    const r = await embedTexts(ctx.db, await panelCaller(ctx.db, a.uid, a.user.id), m as Exclude<typeof m, { code: string }>, [query, ...texts]);
     if (isAiError(r)) failAi(r);
     const { vectors, charged } = r as Exclude<typeof r, { code: string }>;
     const ranked = texts.map((text, i) => ({ text, score: Math.round(cosine(vectors[0], vectors[i + 1]) * 1e4) / 1e4 })).sort((x, y) => y.score - x.score);
@@ -110,7 +110,7 @@ export const aiPlusMethods = {
   /** one file as base64; text is extracted, chunked and embedded right away (billed as embeddings) */
   "ai.kbUpload": method(z.tuple([id40, z.object({ name: z.string().trim().min(1).max(120), mime: z.string().max(100), data: z.string().max(Math.ceil(KB_MAX_FILE * 1.4)) })]), async (ctx, [kbId, f]) => {
     const a = needUser(ctx);
-    const r = await kbAddDocument(ctx.db, await panelCaller(ctx.db, a.uid), kbId, { name: f.name, mime: f.mime, data: Buffer.from(f.data, "base64") });
+    const r = await kbAddDocument(ctx.db, await panelCaller(ctx.db, a.uid, a.user.id), kbId, { name: f.name, mime: f.mime, data: Buffer.from(f.data, "base64") });
     if (isAiError(r)) failAi(r);
     return r as Exclude<typeof r, { code: string }>;
   }),
@@ -124,7 +124,7 @@ export const aiPlusMethods = {
 
   "ai.kbSearch": method(z.tuple([id40, z.string().trim().min(1).max(4000), z.number().int().min(1).max(20).default(5)]), async (ctx, [kbId, query, k]) => {
     const a = needUser(ctx);
-    const r = await kbQuery(ctx.db, await panelCaller(ctx.db, a.uid), kbId, query, k);
+    const r = await kbQuery(ctx.db, await panelCaller(ctx.db, a.uid, a.user.id), kbId, query, k);
     if (isAiError(r)) failAi(r);
     const ok = r as Exclude<typeof r, { code: string }>;
     return { charged: ok.charged, hits: ok.hits.map((h) => ({ document: h.docName, chunk: h.idx, score: Math.round(h.score * 1e4) / 1e4, text: h.text })) };
