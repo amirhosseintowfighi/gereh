@@ -30,6 +30,24 @@ async function startSession(ctx: Ctx, user: typeof users.$inferSelect, how: stri
 }
 
 const RESEND_SEC = 90;
+/** emailed codes: mail can take a minute to arrive, so they live longer than SMS codes */
+const MAIL_OTP_TTL_MS = 10 * 60_000;
+const MAIL_RESEND_SEC = 60;
+
+/** where a sign-in code goes: a mobile number (SMS, OTPy when it is on) or an email address (always made here) */
+type OtpTarget = { mail: false; to: string; key: string } | { mail: true; to: string; key: string };
+function otpTarget(raw: string): OtpTarget {
+  const v = toEnDigits(raw.trim());
+  if (v.includes("@")) {
+    const email = v.toLowerCase();
+    if (!EMAIL_RE.test(email)) fail("ایمیل معتبر نیست.");
+    return { mail: true, to: email, key: "mail:" + email };
+  }
+  if (!PHONE_RE.test(v)) fail("ایمیل یا شماره موبایل معتبر وارد کنید؛ موبایل ۱۱ رقم و با ۰۹ شروع می‌شود.");
+  return { mail: false, to: v, key: v };
+}
+const userOf = async (db: DB, t: OtpTarget) =>
+  (await db.select().from(users).where(t.mail ? eq(sql`lower(${users.email})`, t.to) : eq(users.phone, t.to)).limit(1))[0];
 
 /** a code OTPy confirmed: kept hashed for 5 minutes so the 2FA step can follow (OTPy accepts each code once) */
 async function confirmOtpy(db: DB, key: string, phone: string, code: string) {
@@ -86,16 +104,22 @@ export const authRpc = {
     return startSession(ctx, user!, temp ? "رمز موقت" : "رمز عبور");
   }),
 
-  /** retryIn: seconds before «ارسال دوباره» may be pressed (OTPy's retry_in when it says rate_limited) */
-  "auth.sendOtp": method(z.tuple([str(20)]), async (ctx, [raw]): Promise<{ retryIn: number; notice?: string }> => {
-    const phone = toEnDigits(raw.trim());
-    if (!PHONE_RE.test(phone)) fail("شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.");
+  /** retryIn: seconds before «ارسال دوباره» may be pressed (OTPy's retry_in when it says rate_limited).
+      Takes a mobile number (SMS) or an email address (the code is emailed) */
+  "auth.sendOtp": method(z.tuple([str(120)]), async (ctx, [raw]): Promise<{ retryIn: number; notice?: string }> => {
+    const t = otpTarget(raw);
     await rateLimit(ctx.db, "otp:ip:" + ctx.ip, 10, 3600);
-    await rateLimit(ctx.db, "otp:phone:" + phone, 3, 600);
-    const [user] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.phone, phone)).limit(1);
+    await rateLimit(ctx.db, (t.mail ? "otp:mail:" : "otp:phone:") + t.to, 3, 600);
+    const user = await userOf(ctx.db, t);
+    // do not reveal whether the number or address is registered: only registered ones get a code
+    if (!user) return { retryIn: t.mail ? MAIL_RESEND_SEC : RESEND_SEC };
+    if (t.mail) {
+      const code = await issueOtp(ctx.db, t.key, MAIL_OTP_TTL_MS);
+      await sendEmail(user.email, "کد ورود گره: " + code, "کد ورود شما به گره: " + code + "\nاین کد ۱۰ دقیقه معتبر است و فقط یک بار کار می‌کند.\nاگر شما درخواست ورود نداده‌اید، این ایمیل را نادیده بگیرید و رمز حساب را عوض کنید. کد را به هیچ‌کس، حتی پشتیبانی گره، ندهید.");
+      return { retryIn: MAIL_RESEND_SEC };
+    }
+    const phone = t.to;
     const otpy = await otpyActive(ctx.db);
-    // do not reveal whether the number is registered: only registered numbers get an SMS
-    if (!user) return { retryIn: RESEND_SEC };
     if (!otpy) { await sendOtpSms(phone, await issueOtp(ctx.db, phone)); return { retryIn: RESEND_SEC }; }
     // OTPy makes, sends and later checks the code itself
     try { await otpySend(otpy, phone); }
@@ -110,32 +134,32 @@ export const authRpc = {
     return { retryIn: RESEND_SEC };
   }),
 
-  "auth.verifyOtp": method(z.tuple([str(20), str(10), str(10).optional()]), async (ctx, [raw, code, tfa]) => {
-    const phone = toEnDigits(raw.trim());
+  "auth.verifyOtp": method(z.tuple([str(120), str(10), str(10).optional()]), async (ctx, [raw, code, tfa]) => {
+    const t = otpTarget(raw);
     if (toEnDigits(code).length !== 6) fail("کد ۶ رقمی را کامل وارد کنید.");
     await rateLimit(ctx.db, "otpv:ip:" + ctx.ip, 30, 600);
-    const [user] = await ctx.db.select().from(users).where(eq(users.phone, phone)).limit(1);
+    const user = await userOf(ctx.db, t);
     // OTPy checks its own codes, once each: a code it confirms is kept here (hashed, 5 minutes) so the local checks below,
-    // the 2FA step included, run on it as on a code made here. Unregistered numbers never reach OTPy.
-    const otpy = await otpyActive(ctx.db);
+    // the 2FA step included, run on it as on a code made here. Unregistered numbers never reach OTPy. Emailed codes are ours.
+    const otpy = t.mail ? null : await otpyActive(ctx.db);
     if (otpy) {
       if (!user) fail("کد واردشده درست نیست.");
-      await confirmOtpy(ctx.db, otpy, phone, toEnDigits(code));
+      await confirmOtpy(ctx.db, otpy, t.key, toEnDigits(code));
     }
-    // an SMS code replaces the password, never the second factor: with 2FA on, the app code (or a recovery code) is
-    // asked for too. The SMS code stays valid for that step; a wrong 2FA code counts as a wrong guess against it.
+    // a one-time code replaces the password, never the second factor: with 2FA on, the app code (or a recovery code) is
+    // asked for too. The code stays valid for that step; a wrong 2FA code counts as a wrong guess against it.
     if (user?.twofaSecret) {
-      await checkOtp(ctx.db, phone, toEnDigits(code), { keep: true });
+      await checkOtp(ctx.db, t.key, toEnDigits(code), { keep: true });
       if (!tfa) fail(TWOFA_REQUIRED, 401);
       if (!(await verifyTotp(user.twofaSecret, toEnDigits(tfa!))) && !(await redeemRecoveryCode(ctx.db, user.id, tfa!))) {
-        await otpMiss(ctx.db, phone);
+        await otpMiss(ctx.db, t.key);
         fail("کد ورود دومرحله‌ای درست نیست.", 401);
       }
     }
-    await checkOtp(ctx.db, phone, toEnDigits(code));
+    await checkOtp(ctx.db, t.key, toEnDigits(code));
     if (!user) fail("کد واردشده درست نیست.");
     if (user!.status === "suspended") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
-    return startSession(ctx, user!, "کد پیامکی");
+    return startSession(ctx, user!, t.mail ? "کد ایمیلی" : "کد پیامکی");
   }),
 
   "auth.register": method(z.tuple([z.object({ name: str(80), email: str(120), phone: str(20), password: str(200), ref: str(20).optional() })]), async (ctx, [d]) => {

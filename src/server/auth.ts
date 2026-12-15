@@ -78,11 +78,11 @@ export async function rateLimit(db: DB, key: string, max: number, windowSec: num
 export const clearRateLimit = (db: DB, key: string) => db.delete(rateLimits).where(eq(rateLimits.key, key));
 export const sweepRateLimits = (db: DB) => db.delete(rateLimits).where(lt(rateLimits.resetAt, new Date()));
 
-/* ---- one-time codes (SMS) ---- */
+/* ---- one-time codes (SMS, and email under the key "mail:<address>") ---- */
 const OTP_TTL_MS = 2 * 60_000;
-export async function issueOtp(db: DB, phone: string) {
+export async function issueOtp(db: DB, phone: string, ttlMs = OTP_TTL_MS) {
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const row = { phone, codeHash: sha256(phone + ":" + code), attempts: 0, expiresAt: new Date(Date.now() + OTP_TTL_MS) };
+  const row = { phone, codeHash: sha256(phone + ":" + code), attempts: 0, expiresAt: new Date(Date.now() + ttlMs) };
   await db.insert(otpCodes).values(row).onConflictDoUpdate({ target: otpCodes.phone, set: row });
   return code;
 }
