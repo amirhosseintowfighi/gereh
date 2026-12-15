@@ -5,6 +5,8 @@ import { z } from "zod";
 import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
 import { verifyTotp } from "@/lib/totp";
 import { rateLimit } from "../auth";
+import { hideOnboarding, markPhoneVerified, onboardingOf, phoneVerified } from "../onboarding";
+import { confirmPhoneCode, sendPhoneCode } from "./auth";
 import { method, needUser } from "../ctx";
 import { apiTokens, notifications, recoveryCodes, sessions, sshKeys, users } from "../db/schema";
 import { hashPassword, verifyPassword } from "../password";
@@ -115,5 +117,28 @@ export const accountRpc = {
   "account.readOne": method(z.tuple([z.string().max(40)]), async (ctx, [id]) => {
     const a = needUser(ctx);
     await ctx.db.update(notifications).set({ read: true }).where(and(eq(notifications.id, id), eq(notifications.userId, a.uid)));
+  }),
+  /** the new-customer checklist on the dashboard (mobile, wallet, first service, first API key) */
+  "account.onboarding": method(z.tuple([]), async (ctx) => onboardingOf(ctx.db, needUser(ctx).uid)),
+  "account.hideOnboarding": method(z.tuple([z.boolean()]), async (ctx, [hidden]) => { await hideOnboarding(ctx.db, needUser(ctx).uid, hidden); }),
+
+  /** proves the account's own mobile with an SMS code (the welcome credit, when staff turned it on, follows) */
+  "account.phoneCode": method(z.tuple([]), async (ctx) => {
+    const a = needUser(ctx);
+    if (a.uid !== a.user.id) fail("فقط صاحب حساب می‌تواند موبایل را تأیید کند.", 403);
+    if (!PHONE_RE.test(a.user.phone)) fail("اول شماره موبایل را در پروفایل وارد کنید.");
+    if (await phoneVerified(ctx.db, a.uid, a.user.phone)) fail("این شماره قبلاً تأیید شده است.");
+    await rateLimit(ctx.db, "otp:ip:" + ctx.ip, 10, 3600);
+    await rateLimit(ctx.db, "otp:phone:" + a.user.phone, 3, 600);
+    return sendPhoneCode(ctx.db, a.user.phone);
+  }),
+  "account.phoneVerify": method(z.tuple([z.string().max(10)]), async (ctx, [code]) => {
+    const a = needUser(ctx);
+    if (a.uid !== a.user.id) fail("فقط صاحب حساب می‌تواند موبایل را تأیید کند.", 403);
+    if (!PHONE_RE.test(a.user.phone)) fail("اول شماره موبایل را در پروفایل وارد کنید.");
+    await rateLimit(ctx.db, "otpv:ip:" + ctx.ip, 30, 600);
+    await confirmPhoneCode(ctx.db, a.user.phone, code);
+    await logActivity(ctx.db, a.uid, "smartphone", "تأیید شماره موبایل", ctx.ip);
+    return { credit: await markPhoneVerified(ctx.db, a.uid, a.user.phone, ctx.ip) };
   }),
 };

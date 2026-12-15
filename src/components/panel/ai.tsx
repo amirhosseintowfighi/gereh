@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AI_SNIPPETS } from "@/content/ai";
 import { AI_FORMAT_LABEL, AI_KIND_LABEL, AI_KIND_PRICE, AI_KINDS, AI_ROUTING, AI_VENDORS, rulePrice, vendorName, type AiKind } from "@/lib/ai";
@@ -29,7 +30,8 @@ export function UserAi() {
   const db = useDB(); const myId = useMyId();
   const me = db.users.find((u) => u.id === myId);
   const a = db.ai;
-  const [tab, setTab] = useState("start");
+  const asked = useSearchParams().get("tab");
+  const [tab, setTab] = useState(asked === "keys" || asked === "chat" ? asked : "start");
   return (
     <div>
       <div className="relative overflow-hidden rounded-[1.4rem] p-5 sm:p-8 mb-4 text-white" style={{ background: "linear-gradient(120deg, #3b1a78 0%, #6d28d9 50%, #0ea5e9 100%)" }}>
