@@ -358,6 +358,7 @@ export const adminRpc = {
     gateways: z.record(z.string(), z.boolean()).optional(), smsProvider: z.string().max(40).optional(), smsKey: z.string().max(200).optional(), otpyKey: z.string().trim().max(200).optional(), otpyKeySet: z.boolean().optional(),
     smtpHost: z.string().max(253).optional(), smtpPort: z.number().int().min(1).max(65535).optional(), smsKeySet: z.boolean().optional(),
     affiliateRate: z.number().int().min(0).max(50).optional(),
+    welcomeCredit: z.number().int().min(0).max(10_000_000).optional(),
     services: z.partialRecord(z.enum(SERVICES.map((x) => x.id) as [ServiceId, ...ServiceId[]]), z.boolean()).optional(),
     legalName: z.string().max(120).optional(), sellerNationalId: z.string().regex(/^(\d{11})?$/).optional(), sellerEconomicCode: z.string().regex(/^(\d{12}|\d{14})?$/).optional(),
     sellerAddress: z.string().max(300).optional(), sellerPostalCode: z.string().regex(/^(\d{10})?$/).optional(),

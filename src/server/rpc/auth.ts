@@ -12,6 +12,7 @@ import { sendEmail, sendOtpSms } from "../messaging";
 import { hashPassword, verifyPassword } from "../password";
 import { getSettings } from "../state";
 import { fail, logActivity, logAudit, notify, randomSecret, rid, sha256 } from "../util";
+import { markPhoneVerified } from "../onboarding";
 import { otpyActive, OtpyError, otpyProblem, otpySend, otpyVerify } from "../sms/otpy";
 import type { DB } from "../db/client";
 
@@ -75,6 +76,32 @@ async function tellOwners(db: DB, key: string, text: string) {
   for (const o of owners) await notify(db, o.id, "triangle-alert", text);
 }
 
+/** an SMS code to `phone` (sign-in, or proving the account's own number): OTPy when it is on, else a code made here */
+export async function sendPhoneCode(db: DB, phone: string): Promise<{ retryIn: number; notice?: string }> {
+  const otpy = await otpyActive(db);
+  if (!otpy) { await sendOtpSms(phone, await issueOtp(db, phone)); return { retryIn: RESEND_SEC }; }
+  // OTPy makes, sends and later checks the code itself
+  try { await otpySend(otpy, phone); }
+  catch (e) {
+    if (!(e instanceof OtpyError)) throw e;
+    if (e.code === "rate_limited") return { retryIn: Math.max(1, e.retryIn || RESEND_SEC), notice: "کد قبلی هنوز معتبر است؛ برای ارسال دوباره کمی صبر کنید." };
+    const p = otpyProblem(e);
+    console.warn("[otpy] send", e.status, e.code, e.cap);
+    if (p.staff) await tellOwners(db, "otpy:" + e.code, p.staff);
+    fail(p.message, p.status);
+  }
+  return { retryIn: RESEND_SEC };
+}
+
+/** checks (and uses up) an SMS code sent by sendPhoneCode */
+export async function confirmPhoneCode(db: DB, phone: string, code: string) {
+  const c = toEnDigits(code);
+  if (c.length !== 6) fail("کد ۶ رقمی را کامل وارد کنید.");
+  const otpy = await otpyActive(db);
+  if (otpy) await confirmOtpy(db, otpy, phone, c);
+  await checkOtp(db, phone, c);
+}
+
 export const authRpc = {
   "auth.login": method(z.tuple([str(), str(), str(10).optional()]), async (ctx, [rawId, password, code]) => {
     const id = toEnDigits(rawId.trim()).toLowerCase();
@@ -118,20 +145,7 @@ export const authRpc = {
       await sendEmail(user.email, "کد ورود گره: " + code, "کد ورود شما به گره: " + code + "\nاین کد ۱۰ دقیقه معتبر است و فقط یک بار کار می‌کند.\nاگر شما درخواست ورود نداده‌اید، این ایمیل را نادیده بگیرید و رمز حساب را عوض کنید. کد را به هیچ‌کس، حتی پشتیبانی گره، ندهید.");
       return { retryIn: MAIL_RESEND_SEC };
     }
-    const phone = t.to;
-    const otpy = await otpyActive(ctx.db);
-    if (!otpy) { await sendOtpSms(phone, await issueOtp(ctx.db, phone)); return { retryIn: RESEND_SEC }; }
-    // OTPy makes, sends and later checks the code itself
-    try { await otpySend(otpy, phone); }
-    catch (e) {
-      if (!(e instanceof OtpyError)) throw e;
-      if (e.code === "rate_limited") return { retryIn: Math.max(1, e.retryIn || RESEND_SEC), notice: "کد قبلی هنوز معتبر است؛ برای ارسال دوباره کمی صبر کنید." };
-      const p = otpyProblem(e);
-      console.warn("[otpy] send", e.status, e.code, e.cap);
-      if (p.staff) await tellOwners(ctx.db, "otpy:" + e.code, p.staff);
-      fail(p.message, p.status);
-    }
-    return { retryIn: RESEND_SEC };
+    return sendPhoneCode(ctx.db, t.to);
   }),
 
   "auth.verifyOtp": method(z.tuple([str(120), str(10), str(10).optional()]), async (ctx, [raw, code, tfa]) => {
@@ -159,6 +173,8 @@ export const authRpc = {
     await checkOtp(ctx.db, t.key, toEnDigits(code));
     if (!user) fail("کد واردشده درست نیست.");
     if (user!.status === "suspended") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
+    // the SMS code proved the number: the onboarding step (and any welcome credit) follows
+    if (!t.mail) await markPhoneVerified(ctx.db, user!.id, user!.phone, ctx.ip);
     return startSession(ctx, user!, t.mail ? "کد ایمیلی" : "کد پیامکی");
   }),
 
