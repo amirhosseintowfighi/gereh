@@ -137,6 +137,33 @@ describe("deploy failures, limits and events", () => {
     }
   });
 
+  it("a first release that turns healthy after the deadline becomes live (e.g. its database finished setting up late)", async () => {
+    await asUser();
+    const id = await call<string>("paas.createApp", gitApp({ name: "rt-late", gitUrl: "https://github.com/acme/sim-unhealthy.git" }));
+    await settle();
+    const x = await db();
+    const [d] = await deps(id);
+    expect(d.status).toBe("failed");
+    expect((await row(id)).status).toBe("failed");
+    await paasCollect(x);
+    expect((await row(id)).status).toBe("failed");
+    // the pods come up later (the simulated driver reports healthy once the URL no longer says so)
+    await x.update(paasApps).set({ gitUrl: "https://github.com/acme/api.git" }).where(eq(paasApps.id, id));
+    await paasCollect(x);
+    const app = await row(id);
+    expect(app.status).toBe("running");
+    expect(app.liveDeployment).toBe(d.id);
+    const [after] = await deps(id);
+    expect(after.status).toBe("live");
+    expect(after.log).toContain("after the deadline");
+    // a deploy error (nothing released) is never promoted
+    const bad = await call<string>("paas.createApp", gitApp({ name: "rt-late-deps", gitUrl: "https://github.com/acme/sim-baddeps.git" }));
+    await settle();
+    await x.update(paasApps).set({ gitUrl: "https://github.com/acme/api.git" }).where(eq(paasApps.id, bad));
+    await paasCollect(x);
+    expect((await row(bad)).status).toBe("failed");
+  });
+
   it("build timeout follows the plan's limit", async () => {
     await asUser();
     const id = await call<string>("paas.createApp", gitApp());

@@ -9,7 +9,7 @@ import { WP_CONFIG_EXTRA, WP_IMAGE, wpPlanOf } from "@/lib/wordpress";
 import { method, needUser, type Ctx } from "../ctx";
 import { paasApps, paasDbs, paasJobs, paasLinks, paasPlans, users } from "../db/schema";
 import { enqueue } from "../jobs";
-import { backupPathFor } from "../paas/service";
+import { backupPathFor, queueDeployment } from "../paas/service";
 import { fail, logActivity, rid } from "../util";
 import { paasRpc } from "./paas";
 
@@ -85,5 +85,19 @@ export const wordpressRpc = {
     const [d] = link ? await ctx.db.select().from(paasDbs).where(and(eq(paasDbs.id, link.dbId), inArray(paasDbs.status, ["running", "stopped"]))) : [];
     if (d && d.planId !== p.dbPlan) await run("paas.updateDb", [d.id, { planId: p.dbPlan }]);
     await ctx.db.update(paasApps).set({ wpPlan: p.id, cdn: p.cdn }).where(eq(paasApps.id, app!.id));
+  }),
+  /** moves a site to the current WordPress image (newer PHP and Apache). The site's files live on its disk,
+      so WordPress itself, themes and plugins are unchanged; WordPress updates from wp-admin as before. */
+  "wp.upgradeRuntime": method(z.tuple([z.string().max(40)]), async (ctx, [appId]) => {
+    const a = needUser(ctx);
+    const [app] = await ctx.db.select().from(paasApps).where(and(eq(paasApps.id, appId), eq(paasApps.userId, a.uid), eq(paasApps.product, "wordpress")));
+    if (!app) fail("سایت پیدا نشد.", 404);
+    if (app!.image === WP_IMAGE) fail("سایت روی آخرین نسخه است.");
+    if (app!.status === "stopped" || app!.status === "suspended") fail("سایت را اول روشن کنید.");
+    await ctx.db.transaction(async (tx) => {
+      await tx.update(paasApps).set({ image: WP_IMAGE }).where(eq(paasApps.id, app!.id));
+      await queueDeployment(tx, app!, { trigger: "config", image: WP_IMAGE, message: "ارتقای PHP و وب‌سرور (" + WP_IMAGE + ")" });
+    });
+    await logActivity(ctx.db, a.uid, "circle-arrow-up", "ارتقای PHP سایت " + app!.name, ctx.ip);
   }),
 };
