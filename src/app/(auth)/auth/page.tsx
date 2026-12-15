@@ -7,7 +7,7 @@ import { AuthForm } from "@/components/site/auth-form";
 
 export const metadata: Metadata = {
   title: "ورود و ثبت‌نام",
-  description: "ورود به پنل کاربری گره با رمز عبور یا کد یک‌بارمصرف، یا ساخت حساب رایگان.",
+  description: "ورود به پنل کاربری گره با رمز عبور، کد یک‌بارمصرف، کلید عبور یا گوگل، یا ساخت حساب رایگان.",
   alternates: { canonical: "/auth" },
   robots: { index: false, follow: true },
 };

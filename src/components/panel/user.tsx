@@ -19,6 +19,7 @@ import { DomainManage, IrnicHandle, TransferInButton, TransferList } from "./dom
 import { NotifyChannels } from "./channels";
 import { AutoPaySwitch, OfficialInvoiceModal } from "./sales";
 import { TeamTab } from "./team";
+import { GoogleCard, PasskeysCard } from "./passkeys";
 import { PendingCredentials } from "./server-credentials";
 import { AiReplyNote } from "./support-ai";
 import { ServerStateBadge } from "./server-pending";
@@ -570,6 +571,8 @@ function AccountView() {
                 ? <button type="button" onClick={() => setTwofaOff(true)} className={BTN_G + BTN_MD + " text-rose-200"}>غیرفعال‌سازی</button>
                 : <button type="button" onClick={() => setTwofaM(true)} className={BTN_P + BTN_MD}><Icon name="shield-check" size={16} /> فعال‌سازی</button>}</div>
             </Card>
+            <PasskeysCard />
+            <GoogleCard />
             <Card title="نشست‌های فعال" icon="monitor-smartphone" className="xl:col-span-2" pad="p-3 sm:p-4">
               {db.sessions.map((se) => (
                 <div key={se.id} className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-white/[0.03]">

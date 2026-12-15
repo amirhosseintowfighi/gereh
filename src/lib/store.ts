@@ -8,6 +8,7 @@
    reading plain snapshots through useDB()/useSession().
    ===================================================================== */
 import { useSyncExternalStore } from "react";
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import type { Loc, Sku } from "./catalog";
 import { HOSTING, TLDS, VPS } from "./catalog";
 import { SERVICES, type ServiceId } from "./services";
@@ -122,7 +123,7 @@ export type StorageGrant = { bucketId: string; perm: "read" | "write" };
 export type StorageListing = { folders: { prefix: string; name: string }[]; objects: { key: string; name: string; size: number; modified: string }[]; next: string | null };
 export type GeoRecordInput = { name: string; type: "A" | "AAAA" | "CNAME" | "TXT" | "MX"; iran: string; world: string; ttl: number; priority: number | null };
 export type PendingCredential = { serverId: string; kind: "root" | "rescue"; username: string; name: string; ip: string; createdAt: string; expiresAt: string; revealed: boolean };
-const READ_ONLY = new Set(["account.onboarding", "account.phoneCode", "supportAi.runs", "supportAi.metrics", "supportAi.settings", "assistant.threads", "assistant.thread", "assistant.adminSettings", "servers.pendingCredentials", "servers.revealCredential", "servers.ackCredential", "builder.list", "builder.get", "builder.file", "provisioning.list", "provisioning.dryRun","domains.exportZone", "domains.nsCheck", "domains.extras", "domains.suggestions", "domains.whois", "domains.contact", "domains.transfers", "domains.cdn", "domains.cdnAnalytics", "domains.alerts", "domains.adminTransfers", "dbaas.inspect", "dbaas.stats", "dbaas.userCredentials", "dbaas.panelCredentials", "dbaas.backupLink", "billing.quote", "domains.check", "hosting.sso", "paas.deployment", "paas.logs", "paas.dbCredentials", "paas.adminTest", "paas.job", "paas.scanReport", "paas.runtime", "paas.egress", "paas.platformProxy", "paas.adminEgress", "paas.adminPlanLimits", "paas.adminLogDays", "paas.instances", "paas.consoleRun", "paas.consoleHistory", "paas.disks", "paas.fsList", "paas.fsRead", "paas.fsSearch", "paas.sftpReveal", "paas.diskBackupLink", "paas.logSearch", "paas.envFile", "paas.releases", "paas.metrics", "paas.consoleInput", "paas.consoleResize", "paas.consoleClose", "inquiry.reveal", "inquiry.adminProvider", "geo.adminTest", "ai.adminTest", "ai.adminDefaults", "ai.adminConfig", "ai.chats", "ai.chatGet", "ai.logs", "ai.logBody", "ai.report", "storage.objects", "storage.uploadUrl", "storage.downloadUrl", "storage.share", "storage.adminTest", "mail.overview", "mail.domain", "mail.messages", "mail.message", "mail.stats", "mail.smtpReveal", "mail.adminList", "mail.adminTest"]);
+const READ_ONLY = new Set(["account.onboarding", "account.phoneCode", "auth.providers", "account.google", "account.passkeys", "account.passkeyOptions", "auth.passkeyOptions", "supportAi.runs", "supportAi.metrics", "supportAi.settings", "assistant.threads", "assistant.thread", "assistant.adminSettings", "servers.pendingCredentials", "servers.revealCredential", "servers.ackCredential", "builder.list", "builder.get", "builder.file", "provisioning.list", "provisioning.dryRun","domains.exportZone", "domains.nsCheck", "domains.extras", "domains.suggestions", "domains.whois", "domains.contact", "domains.transfers", "domains.cdn", "domains.cdnAnalytics", "domains.alerts", "domains.adminTransfers", "dbaas.inspect", "dbaas.stats", "dbaas.userCredentials", "dbaas.panelCredentials", "dbaas.backupLink", "billing.quote", "domains.check", "hosting.sso", "paas.deployment", "paas.logs", "paas.dbCredentials", "paas.adminTest", "paas.job", "paas.scanReport", "paas.runtime", "paas.egress", "paas.platformProxy", "paas.adminEgress", "paas.adminPlanLimits", "paas.adminLogDays", "paas.instances", "paas.consoleRun", "paas.consoleHistory", "paas.disks", "paas.fsList", "paas.fsRead", "paas.fsSearch", "paas.sftpReveal", "paas.diskBackupLink", "paas.logSearch", "paas.envFile", "paas.releases", "paas.metrics", "paas.consoleInput", "paas.consoleResize", "paas.consoleClose", "inquiry.reveal", "inquiry.adminProvider", "geo.adminTest", "ai.adminTest", "ai.adminDefaults", "ai.adminConfig", "ai.chats", "ai.chatGet", "ai.logs", "ai.logBody", "ai.report", "storage.objects", "storage.uploadUrl", "storage.downloadUrl", "storage.share", "storage.adminTest", "mail.overview", "mail.domain", "mail.messages", "mail.message", "mail.stats", "mail.smtpReveal", "mail.adminList", "mail.adminTest"]);
 /** an idempotency key for one submission of a sensitive staff form (the server applies each key once) */
 export const opKey = () => typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -151,6 +152,10 @@ export type Quote = { code: string; type: "percent" | "fixed"; value: number; di
 export const api = {
   auth: {
     login: (id: string, password: string, code?: string) => rpc<Session>("auth.login", id, password, ...(code ? [code] : [])),
+    providers: () => rpc<{ google: boolean }>("auth.providers"),
+    passkeyOptions: () => rpc<{ id: string; options: PublicKeyCredentialRequestOptionsJSON }>("auth.passkeyOptions"),
+    passkeyLogin: (id: string, response: AuthenticationResponseJSON) => rpc<Session>("auth.passkeyLogin", id, response),
+    googleTwofa: (code: string) => rpc<Session & { next: string | null }>("auth.googleTwofa", code),
     /** retryIn: seconds before «ارسال دوباره» (the SMS service may ask for longer) */
     /** a mobile number (SMS) or an email address */
     sendOtp: (to: string) => rpc<{ retryIn: number; notice?: string }>("auth.sendOtp", to),
@@ -269,6 +274,12 @@ export const api = {
     updateProfile: (p: { name?: string; email?: string; phone?: string; company?: string }) => rpc("account.updateProfile", p),
     changePassword: (cur: string, next: string) => rpc("account.changePassword", cur, next),
     setTwofa: (on: boolean, secret?: string, code?: string) => rpc("account.setTwofa", on, secret, code),
+    passkeys: () => rpc<{ id: string; name: string; backedUp: boolean; createdAt: number; lastUsedAt: number | null }[]>("account.passkeys"),
+    passkeyOptions: () => rpc<PublicKeyCredentialCreationOptionsJSON>("account.passkeyOptions"),
+    passkeyAdd: (response: RegistrationResponseJSON, name: string) => rpc("account.passkeyAdd", response, name),
+    passkeyDelete: (id: string) => rpc("account.passkeyDelete", id),
+    google: () => rpc<{ linked: boolean; enabled: boolean }>("account.google"),
+    googleUnlink: () => rpc("account.googleUnlink"),
     onboarding: () => rpc<{ hidden: boolean; steps: { id: "phone" | "topup" | "service" | "apikey"; done: boolean }[]; welcomeCredit: number; welcomeGranted: boolean; phone: string }>("account.onboarding"),
     hideOnboarding: (hidden: boolean) => rpc("account.hideOnboarding", hidden),
     phoneCode: () => rpc<{ retryIn: number; notice?: string }>("account.phoneCode"),

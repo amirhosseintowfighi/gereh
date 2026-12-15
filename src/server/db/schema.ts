@@ -30,8 +30,24 @@ export const users = pgTable("users", {
   virtUid: integer("virt_uid"),
   /** the campaign whose link brought the person to sign up (campaigns.ts) */
   campaignId: text("campaign_id"),
+  /** the Google account (OpenID "sub") linked for «ورود با گوگل» */
+  googleSub: text("google_sub"),
   createdAt: created(),
-}, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`), uniqueIndex("users_ref_uq").on(t.referralCode), index("users_phone_ix").on(t.phone)]);
+}, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`), uniqueIndex("users_ref_uq").on(t.referralCode), index("users_phone_ix").on(t.phone),
+  uniqueIndex("users_google_uq").on(t.googleSub).where(sql`${t.googleSub} is not null`)]);
+
+/** WebAuthn credentials («کلید عبور»): id = credential id (base64url), public key as base64url COSE */
+export const passkeys = pgTable("passkeys", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  publicKey: text("public_key").notNull(),
+  counter: money("counter").notNull().default(0),
+  transports: jsonb("transports").$type<string[]>().notNull().default([]),
+  name: text("name").notNull().default(""),
+  backedUp: boolean("backed_up").notNull().default(false),
+  createdAt: created(),
+  lastUsedAt: ts("last_used_at"),
+}, (t) => [index("passkeys_user_ix").on(t.userId)]);
 
 export const sessions = pgTable("sessions", {
   id: text("id").primaryKey(), // sha256 of the cookie token

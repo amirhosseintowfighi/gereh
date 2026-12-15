@@ -8,7 +8,10 @@ import { rateLimit } from "../auth";
 import { hideOnboarding, markPhoneVerified, onboardingOf, phoneVerified } from "../onboarding";
 import { confirmPhoneCode, sendPhoneCode } from "./auth";
 import { method, needUser } from "../ctx";
-import { apiTokens, notifications, recoveryCodes, sessions, sshKeys, users } from "../db/schema";
+import { headers } from "next/headers";
+import { apiTokens, notifications, passkeys, recoveryCodes, sessions, sshKeys, users } from "../db/schema";
+import { addPasskey, passkeyRow, registrationOptions } from "../passkeys";
+import { googleEnabled } from "../google";
 import { hashPassword, verifyPassword } from "../password";
 import { fail, logActivity, randomSecret, rid, sha256 } from "../util";
 
@@ -22,7 +25,41 @@ export function fingerprint(pub: string) {
 }
 const TOKEN_TTL: Record<string, number | null> = { "۳۰ روز": 30, "۹۰ روز": 90, "یک سال": 365, "بدون انقضا": null };
 
+/** the passkey belongs to the person signed in, never to an account they act for */
+const ownSelf = (a: ReturnType<typeof needUser>) => { if (a.uid !== a.user.id) fail("هنگام کار در حساب دیگری نمی‌توان کلید عبور را تغییر داد.", 403); return a.user; };
+
 export const accountRpc = {
+  "account.passkeys": method(z.tuple([]), async (ctx) => {
+    const u = ownSelf(needUser(ctx));
+    const rows = await ctx.db.select().from(passkeys).where(eq(passkeys.userId, u.id));
+    return rows.map((p) => ({ id: p.id, name: p.name, backedUp: p.backedUp, createdAt: p.createdAt.getTime(), lastUsedAt: p.lastUsedAt?.getTime() ?? null }));
+  }),
+  "account.google": method(z.tuple([]), async (ctx) => {
+    const u = ownSelf(needUser(ctx));
+    return { linked: !!u.googleSub, enabled: googleEnabled() };
+  }),
+  "account.googleUnlink": method(z.tuple([]), async (ctx) => {
+    const u = ownSelf(needUser(ctx));
+    await ctx.db.update(users).set({ googleSub: null }).where(eq(users.id, u.id));
+    await logActivity(ctx.db, u.id, "link", "قطع اتصال حساب گوگل", ctx.ip);
+  }),
+  "account.passkeyOptions": method(z.tuple([]), async (ctx) => {
+    const u = ownSelf(needUser(ctx));
+    await rateLimit(ctx.db, "passkey:add:" + u.id, 10, 900);
+    return registrationOptions(ctx.db, u, (await headers()).get("origin") ?? undefined);
+  }),
+  "account.passkeyAdd": method(z.tuple([passkeyRow, z.string().max(40)]), async (ctx, [response, name]) => {
+    const u = ownSelf(needUser(ctx));
+    await addPasskey(ctx.db, u.id, response as never, name, (await headers()).get("origin") ?? undefined);
+    await logActivity(ctx.db, u.id, "fingerprint", "افزودن کلید عبور «" + (name.trim() || "کلید عبور") + "»", ctx.ip);
+  }),
+  "account.passkeyDelete": method(z.tuple([z.string().max(1400)]), async (ctx, [id]) => {
+    const u = ownSelf(needUser(ctx));
+    const [p] = await ctx.db.delete(passkeys).where(and(eq(passkeys.id, id), eq(passkeys.userId, u.id))).returning();
+    if (!p) fail("کلید عبور پیدا نشد.", 404);
+    await logActivity(ctx.db, u.id, "fingerprint", "حذف کلید عبور «" + p!.name + "»", ctx.ip);
+  }),
+
   "account.updateProfile": method(z.tuple([z.object({ name: z.string().max(80).optional(), email: z.string().max(120).optional(), phone: z.string().max(20).optional(), company: z.string().max(120).optional() })]), async (ctx, [p]) => {
     const a = needUser(ctx);
     const patch: Partial<typeof users.$inferInsert> = {};
