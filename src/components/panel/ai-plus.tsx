@@ -384,7 +384,7 @@ export function Projects() {
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "ویرایش پروژه" : "پروژه جدید"} icon="folder-open">
         {edit && <div className="space-y-3">
           <Field label="نام"><input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={40} className={INPUT} /></Field>
-          <Field label="سقف هزینه ماهانه (تومان)" hint="۰ یعنی بدون سقف"><input inputMode="numeric" value={edit.limit ? fa(num(edit.limit)) : ""} placeholder="۰" onChange={(e) => setEdit({ ...edit, limit: String(num(e.target.value)) })} className={INPUT + " tabular"} /></Field>
+          <Field label="سقف هزینه ماهانه (تومان)" hint="۰ یعنی بدون سقف؛ در ۸۰٪ و ۱۰۰٪ سقف اعلان می‌گیرید"><input inputMode="numeric" value={edit.limit ? fa(num(edit.limit)) : ""} placeholder="۰" onChange={(e) => setEdit({ ...edit, limit: String(num(e.target.value)) })} className={INPUT + " tabular"} /></Field>
           <AsyncButton disabled={edit.name.trim().length < 2} className={BTN_P + BTN_LG + " w-full"} onClick={async () => { await api.ai.projectSave({ id: edit.id, name: edit.name.trim(), monthlyLimit: num(edit.limit) }); setEdit(null); }}>ذخیره</AsyncButton>
         </div>}
       </Modal>

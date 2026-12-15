@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const a = needUser(ctx);
     if (!teamAllows(a.teamRole, "ai.chatSend")) return NextResponse.json({ error: "نقش شما در این حساب اجازه این کار را ندارد." }, { status: 403 });
     const b = Body.parse(await req.json().catch(() => ({})));
-    const r = await chatSend(ctx.db, a.uid, b.chatId, b.content, b.attachments);
+    const r = await chatSend(ctx.db, a.uid, b.chatId, b.content, b.attachments, a.user.id);
     if (isAiError(r)) return NextResponse.json({ error: r.message, code: r.code }, { status: r.http });
     return r;
   } catch (e) {

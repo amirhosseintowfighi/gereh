@@ -355,7 +355,7 @@ export async function explainError(ctx: Ctx, kind: ExplainKind, resourceId: stri
   const messages = buildMessages(kind, subj, errorText);
   const inEst = estimateTokens(JSON.stringify(messages).length);
   const fee = (inT: number, outT: number) => Math.max(EXPLAIN_MIN_FEE, costOf(inT, outT, model!));
-  const meter = await openMeter(ctx.db, { caller: await panelCaller(ctx.db, a.uid), model: model!, format: "panel", reserve: fee(inEst, MAX_OUT) });
+  const meter = await openMeter(ctx.db, { caller: await panelCaller(ctx.db, a.uid, a.user.id), model: model!, format: "panel", reserve: fee(inEst, MAX_OUT) });
   if (isAiError(meter)) return fail(meter.message, meter.http);
 
   const sim = simulateExplain(kind, errorText, subj.facts);

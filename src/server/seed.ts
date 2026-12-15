@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS = {
   smsProvider: "کاوه‌نگار", smsKeySet: false, smtpHost: "smtp.gereh.net", smtpPort: 587,
   /** % of a referred customer's paid invoices credited to the referrer during their first year */
   affiliateRate: 10,
+  /** Toman credited once when a new customer verifies their mobile (0 = off) */
+  welcomeCredit: 0,
   legalName: "شرکت گره ابر پارس (سهامی خاص)", sellerNationalId: "", sellerEconomicCode: "", sellerAddress: "تهران، خیابان ولیعصر", sellerPostalCode: "",
   paasDomain: process.env.PAAS_APPS_DOMAIN || "gereh.dev",
 };

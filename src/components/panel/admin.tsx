@@ -693,6 +693,7 @@ export function AdminSettings() {
               <Field label="کد اقتصادی (۱۲ یا ۱۴ رقم)"><input value={s.sellerEconomicCode} onChange={(e) => setS((x) => ({ ...x, sellerEconomicCode: amountInput(e.target.value).slice(0, 14) }))} dir="ltr" inputMode="numeric" className={INPUT + " text-start tabular"} /></Field>
               <Field label="کد پستی"><input value={s.sellerPostalCode} onChange={(e) => setS((x) => ({ ...x, sellerPostalCode: amountInput(e.target.value).slice(0, 10) }))} dir="ltr" inputMode="numeric" className={INPUT + " text-start tabular"} /></Field>
               <Field label="سهم معرف از هر پرداخت (٪)"><input value={s.affiliateRate} onChange={(e) => setS((x) => ({ ...x, affiliateRate: Math.min(50, +amountInput(e.target.value) || 0) }))} dir="ltr" inputMode="numeric" className={INPUT + " text-start tabular"} /></Field>
+              <Field label="اعتبار هدیه پس از تأیید موبایل (تومان)" hint="یک بار برای هر حساب و هر شماره؛ ۰ یعنی خاموش"><input value={s.welcomeCredit} onChange={(e) => setS((x) => ({ ...x, welcomeCredit: Math.min(10_000_000, +amountInput(e.target.value) || 0) }))} dir="ltr" inputMode="numeric" className={INPUT + " text-start tabular"} /></Field>
               <Field className="sm:col-span-2" label="نشانی"><input value={s.sellerAddress} onChange={(e) => setS((x) => ({ ...x, sellerAddress: e.target.value }))} className={INPUT} /></Field>
             </div>
             <div className="mt-6 space-y-1 max-w-3xl">
@@ -701,7 +702,7 @@ export function AdminSettings() {
               ))}
             </div>
             <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { if (!s.siteName.trim()) throw new Error("نام سایت لازم است."); if (!EMAIL_RE.test(s.supportEmail)) throw new Error("ایمیل پشتیبانی معتبر نیست."); await save({ siteName: s.siteName.trim(), supportEmail: s.supportEmail.trim(), supportPhone: s.supportPhone.trim(), registration: s.registration, maintenance: s.maintenance,
-              legalName: s.legalName.trim(), sellerNationalId: s.sellerNationalId, sellerEconomicCode: s.sellerEconomicCode, sellerAddress: s.sellerAddress.trim(), sellerPostalCode: s.sellerPostalCode, affiliateRate: s.affiliateRate }); }}>ذخیره</AsyncButton></div>
+              legalName: s.legalName.trim(), sellerNationalId: s.sellerNationalId, sellerEconomicCode: s.sellerEconomicCode, sellerAddress: s.sellerAddress.trim(), sellerPostalCode: s.sellerPostalCode, affiliateRate: s.affiliateRate, welcomeCredit: s.welcomeCredit }); }}>ذخیره</AsyncButton></div>
           </Card>
         )}
         {tab === "finance" && (

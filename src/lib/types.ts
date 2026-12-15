@@ -123,7 +123,7 @@ export type AiKbRow = { id: string; name: string; model: string; chunks: number;
 /** admin view of the AI pricing (src/server/ai/openrouter.ts) */
 export type AiAdminConfig = {
   usdRate: number; markup: number; autoSync: boolean;
-  lastSync?: { at: string; total: number; added: number; updated: number; removed: number; aliases: number; skipped: number; error?: string };
+  lastSync?: { at: string; total: number; added: number; updated: number; removed: number; aliases: number; skipped: number; error?: string; notified?: number };
   /** the upstream URL is OpenRouter's; keySet: OPENROUTER_API_KEY (or AI_UPSTREAM_KEY) is set on the server */
   openRouter: boolean; keySet: boolean; base: string;
 };
@@ -177,6 +177,8 @@ export type Settings = {
   /** an OTPy key is saved (or OTPY_API_KEY is set); with smsProvider "OTPy" it sends the login codes */
   otpyKeySet: boolean; smtpHost: string; smtpPort: number;
   affiliateRate: number;
+  /** Toman credited once per account and per mobile number when the number is verified by SMS (0 = off) */
+  welcomeCredit: number;
   /** seller details printed on official invoices */
   legalName: string; sellerNationalId: string; sellerEconomicCode: string; sellerAddress: string; sellerPostalCode: string;
   /** domain for default app URLs (<app>.<paasDomain>); must not be a subdomain of the main site */
@@ -234,7 +236,7 @@ export type ClientDB = {
   geo: GeoState;
   storage: StorageState;
   /** team: members of the owner's account (owner view) and accounts the user belongs to */
-  team: { members: { id: string; name: string; email: string; role: TeamRole; since: string }[]; invites: { id: string; email: string; role: TeamRole; expires: string }[]; memberships: { ownerId: string; ownerName: string; role: TeamRole }[] };
+  team: { members: { id: string; name: string; email: string; role: TeamRole; since: string; aiLimit: number; aiSpent: number }[]; invites: { id: string; email: string; role: TeamRole; expires: string }[]; memberships: { ownerId: string; ownerName: string; role: TeamRole }[] };
   /** referral programme stats for the signed-in customer */
   affiliate: { code: string; referred: number; earned: number };
 };

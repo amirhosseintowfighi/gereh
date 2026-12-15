@@ -29,6 +29,7 @@ import { SERVICES, type ServiceId } from "@/lib/services";
 import { undeliveredCount } from "./provisioning";
 import { DEFAULT_SETTINGS, DEFAULT_VIRT } from "./seed";
 import { demoMode } from "./demo";
+import { memberSpent, tehranStarts } from "./ai/service";
 
 export const staffLabel = roleLabel;
 
@@ -193,11 +194,13 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   };
   {
     const [mem, inv, ships] = await Promise.all([
-      auth.uid === auth.user.id ? db.select({ id: t.users.id, name: t.users.name, email: t.users.email, role: t.teamMembers.role, since: t.teamMembers.createdAt }).from(t.teamMembers).innerJoin(t.users, eq(t.users.id, t.teamMembers.memberId)).where(eq(t.teamMembers.ownerId, auth.uid)) : [],
+      auth.uid === auth.user.id ? db.select({ id: t.users.id, name: t.users.name, email: t.users.email, role: t.teamMembers.role, since: t.teamMembers.createdAt, aiLimit: t.teamMembers.aiMonthlyLimit }).from(t.teamMembers).innerJoin(t.users, eq(t.users.id, t.teamMembers.memberId)).where(eq(t.teamMembers.ownerId, auth.uid)) : [],
       auth.uid === auth.user.id ? db.select().from(t.teamInvites).where(eq(t.teamInvites.ownerId, auth.uid)) : [],
       db.select({ ownerId: t.teamMembers.ownerId, ownerName: t.users.name, role: t.teamMembers.role }).from(t.teamMembers).innerJoin(t.users, eq(t.users.id, t.teamMembers.ownerId)).where(eq(t.teamMembers.memberId, auth.user.id)),
     ]);
-    out.team = { members: mem.map((m) => ({ ...m, since: faDate(m.since) })), invites: inv.map((i) => ({ id: i.id, email: i.email, role: i.role, expires: faDate(i.expiresAt) })), memberships: ships };
+    const monthStart = tehranStarts().month;
+    const aiSpent = await Promise.all(mem.map((m) => memberSpent(db, auth.uid, m.id, monthStart)));
+    out.team = { members: mem.map((m, i) => ({ ...m, since: faDate(m.since), aiSpent: aiSpent[i] })), invites: inv.map((i) => ({ id: i.id, email: i.email, role: i.role, expires: faDate(i.expiresAt) })), memberships: ships };
   }
   if (me) {
     const [[ref], [earned]] = await Promise.all([

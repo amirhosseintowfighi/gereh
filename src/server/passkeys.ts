@@ -11,7 +11,11 @@ import { and, eq, gt } from "drizzle-orm";
 import { SITE_URL } from "@/lib/seo";
 import type { DB } from "./db/client";
 import { otpCodes, passkeys, users } from "./db/schema";
+import { z } from "zod";
 import { fail } from "./util";
+
+/** a WebAuthn response as the browser library sends it (checked in depth by @simplewebauthn/server) */
+export const passkeyRow = z.object({ id: z.string().max(1400), rawId: z.string().max(1400), type: z.literal("public-key"), response: z.record(z.string(), z.unknown()), clientExtensionResults: z.record(z.string(), z.unknown()).optional(), authenticatorAttachment: z.string().max(40).optional() }).passthrough();
 
 const CHALLENGE_MS = 5 * 60_000;
 export const MAX_PASSKEYS = 10;

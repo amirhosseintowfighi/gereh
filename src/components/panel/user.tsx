@@ -1,6 +1,7 @@
 "use client";
 import { AdvisorWidget } from "./advisor";
 import { MonitorWidget } from "./monitor";
+import { OnboardingCard } from "./onboarding";
 import { NotifMatrix, SecurityExtras, TeamExtras } from "./billing-extras";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -53,6 +54,7 @@ export function UserDashboard() {
           <div><div className={"font-bold " + (ann.level === "critical" ? "text-rose-100" : ann.level === "warning" ? "text-amber-100" : "text-sky-100")}>{ann.title}</div><div className="text-white/60 leading-7 mt-0.5">{ann.body}</div></div>
         </div>
       )}
+      <OnboardingCard />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <StatCard icon="server" label="سرویس‌های فعال" value={services} sub={fa(servers.filter((s) => s.status === "running").length) + " سرور روشن"} href="/panel/servers" />
         <StatCard icon="wallet" label="موجودی کیف پول" value={me.balance} suffix="تومان" href="/panel/billing?tab=wallet" />

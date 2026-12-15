@@ -184,7 +184,7 @@ export async function runTurn(i: TurnInput): Promise<void> {
   const readOnly = !staff && readOnlyView(ctx);
   // staff pay for their own questions (in the console, or viewing a customer) from their own wallet; a team
   // member's use is the account's, like other AI use
-  const caller = await panelCaller(db, readOnly || staff ? auth.user.id : auth.uid);
+  const caller = await panelCaller(db, readOnly || staff ? auth.user.id : auth.uid, auth.user.id);
   const specs = await kit.specs(ctx);
   const names = new Set(specs.map((s) => s.function.name));
   const abort = new AbortController();

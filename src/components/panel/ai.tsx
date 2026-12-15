@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AI_SNIPPETS } from "@/content/ai";
 import { AI_FORMAT_LABEL, AI_KIND_LABEL, AI_KIND_PRICE, AI_KINDS, AI_ROUTING, AI_VENDORS, rulePrice, vendorName, type AiKind } from "@/lib/ai";
@@ -29,7 +30,8 @@ export function UserAi() {
   const db = useDB(); const myId = useMyId();
   const me = db.users.find((u) => u.id === myId);
   const a = db.ai;
-  const [tab, setTab] = useState("start");
+  const asked = useSearchParams().get("tab");
+  const [tab, setTab] = useState(asked === "keys" || asked === "chat" ? asked : "start");
   return (
     <div>
       <div className="relative overflow-hidden rounded-[1.4rem] p-5 sm:p-8 mb-4 text-white" style={{ background: "linear-gradient(120deg, #3b1a78 0%, #6d28d9 50%, #0ea5e9 100%)" }}>
@@ -159,8 +161,8 @@ function KeyForm({ edit, models, onClose, onCreated }: { edit: AiKeyRow | null; 
       <div className="space-y-4">
         <Field label="نام کلید" hint="مثلاً «سرور تولید» یا «Claude Code لپ‌تاپ»"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={40} className={INPUT} /></Field>
         <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="سقف هزینه روزانه (تومان)" hint="۰ یعنی بدون سقف"><input inputMode="numeric" value={f.dailyCap ? fa(f.dailyCap) : ""} placeholder="۰" onChange={(e) => setF({ ...f, dailyCap: num(e.target.value) })} className={INPUT + " tabular"} /></Field>
-          <Field label="سقف هزینه ماهانه (تومان)" hint="۰ یعنی بدون سقف"><input inputMode="numeric" value={f.monthlyCap ? fa(f.monthlyCap) : ""} placeholder="۰" onChange={(e) => setF({ ...f, monthlyCap: num(e.target.value) })} className={INPUT + " tabular"} /></Field>
+          <Field label="سقف هزینه روزانه (تومان)" hint="۰ یعنی بدون سقف؛ در ۸۰٪ و ۱۰۰٪ سقف اعلان می‌گیرید"><input inputMode="numeric" value={f.dailyCap ? fa(f.dailyCap) : ""} placeholder="۰" onChange={(e) => setF({ ...f, dailyCap: num(e.target.value) })} className={INPUT + " tabular"} /></Field>
+          <Field label="سقف هزینه ماهانه (تومان)" hint="۰ یعنی بدون سقف؛ در ۸۰٪ و ۱۰۰٪ سقف اعلان می‌گیرید"><input inputMode="numeric" value={f.monthlyCap ? fa(f.monthlyCap) : ""} placeholder="۰" onChange={(e) => setF({ ...f, monthlyCap: num(e.target.value) })} className={INPUT + " tabular"} /></Field>
           <Field label="درخواست در دقیقه"><input inputMode="numeric" value={fa(f.rpm)} onChange={(e) => setF({ ...f, rpm: Math.min(600, Math.max(1, num(e.target.value))) })} className={INPUT + " tabular"} /></Field>
           <Field label="انقضا"><Select label="انقضا" value={String(f.expiresDays)} onChange={(v) => setF({ ...f, expiresDays: Number(v) })} options={[...(edit ? [{ value: "-1", label: edit.expires ? "بدون تغییر (" + edit.expires + ")" : "بدون تغییر (بدون انقضا)" }] : []), { value: "0", label: "بدون انقضا" }, { value: "7", label: "۷ روز از امروز" }, { value: "30", label: "۳۰ روز از امروز" }, { value: "90", label: "۹۰ روز از امروز" }, { value: "365", label: "یک سال از امروز" }]} /></Field>
           <Field label="اولویت مسیریابی" hint="OpenRouter از میان ارائه‌دهندگان همان مدل انتخاب می‌کند"><Select label="مسیریابی" value={f.routing} onChange={(v) => setF({ ...f, routing: v as AiKeyInput["routing"] })} options={AI_ROUTING.map((r) => ({ value: r.value, label: r.label }))} /></Field>
@@ -279,7 +281,7 @@ function OpenRouterCard() {
         <AsyncButton disabled={!dirty || num(f.usdRate) < 10_000} className={BTN_P + BTN_MD} onClick={async () => { const n = await api.ai.adminSaveConfig({ usdRate: num(f.usdRate), markup: Math.min(300, Number(f.markup) || 0), autoSync: f.autoSync }); notify(n ? fa(n) + " مدل بازقیمت‌گذاری شد" : "ذخیره شد", "circle-check"); await load(); }}>ذخیره</AsyncButton>
         <AsyncButton className={BTN_G + BTN_MD} onClick={async () => { const r = await api.ai.adminSync(); notify(fa(r.total) + " مدل در OpenRouter؛ " + fa(r.added) + " جدید، " + fa(r.updated) + " به‌روز، " + fa(r.removed) + " غیرفعال", "refresh-cw"); await load(); }}><Icon name="refresh-cw" size={16} />همگام‌سازی همین حالا</AsyncButton>
       </div>
-      {last && <p className={"text-[11px] mt-3 leading-6 " + (last.error ? "text-rose-300" : "text-white/55")}>آخرین همگام‌سازی: <span dir="ltr">{new Date(last.at).toLocaleString("fa-IR")}</span>{last.error ? " · ناموفق: " + last.error : " · " + fa(last.total) + " مدل، " + fa(last.added) + " جدید، " + fa(last.updated) + " به‌روز، " + fa(last.removed) + " غیرفعال، " + fa(last.aliases) + " شناسه قدیمی، " + fa(last.skipped) + " نوع پشتیبانی‌نشده (ویدیو و…)"}</p>}
+      {last && <p className={"text-[11px] mt-3 leading-6 " + (last.error ? "text-rose-300" : "text-white/55")}>آخرین همگام‌سازی: <span dir="ltr">{new Date(last.at).toLocaleString("fa-IR")}</span>{last.error ? " · ناموفق: " + last.error : " · " + fa(last.total) + " مدل، " + fa(last.added) + " جدید، " + fa(last.updated) + " به‌روز، " + fa(last.removed) + " غیرفعال، " + fa(last.aliases) + " شناسه قدیمی، " + fa(last.skipped) + " نوع پشتیبانی‌نشده (ویدیو و…)" + (last.notified ? "، " + fa(last.notified) + " مشتری از تغییر قیمت باخبر شدند" : "")}</p>}
     </Card>
   );
 }
