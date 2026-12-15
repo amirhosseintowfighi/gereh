@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BTN_G, BTN_MD, BTN_P, INPUT } from "@/lib/cls";
+import { fa, toEnDigits, toman } from "@/lib/format";
 import { api, useDB, useSession } from "@/lib/store";
 import type { TeamRole } from "@/lib/types";
 import { useApp } from "../app-context";
@@ -19,7 +20,7 @@ export const roleLabel = (r: string) => TEAM_ROLES.find((x) => x.value === r)?.l
 /** owner: invite people and manage their roles */
 export function TeamTab() {
   const db = useDB();
-  const { notify, confirm } = useApp();
+  const { notify, confirm, prompt } = useApp();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<TeamRole>("tech");
   const t = db.team;
@@ -37,8 +38,16 @@ export function TeamTab() {
         {t.members.length === 0 && t.invites.length === 0 ? <Empty icon="users-round" title="هنوز عضوی ندارید" /> : <>
           {t.members.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl hover:bg-white/[0.03]">
-              <div className="min-w-0"><div className="text-sm font-bold">{m.name}</div><div className="text-[11px] text-white/55 ltr text-end">{m.email}</div></div>
+              <div className="min-w-0"><div className="text-sm font-bold">{m.name}</div><div className="text-[11px] text-white/55 ltr text-end">{m.email}</div>
+                <div className="text-[11px] text-white/55 mt-1">هوش مصنوعی این ماه: {toman(m.aiSpent)}{m.aiLimit ? " از سقف " + toman(m.aiLimit) : " (بدون سقف)"}</div>
+                {m.aiLimit > 0 && <span className="block h-1 w-40 rounded-full bg-white/[0.06] mt-1"><span className={"block h-full rounded-full " + (m.aiSpent >= m.aiLimit ? "bg-rose-400" : "bg-violet-400/80")} style={{ width: Math.min(100, (m.aiSpent / m.aiLimit) * 100) + "%" }} /></span>}</div>
               <div className="flex items-center gap-2">
+                <IconBtn icon="sparkles" label={"سقف هوش مصنوعی " + m.name} onClick={async () => {
+                  const v = await prompt("سقف هزینه ماهانه هوش مصنوعی برای " + m.name + " (تومان)", { title: "سقف هوش مصنوعی عضو", ok: "ذخیره", value: m.aiLimit ? fa(m.aiLimit) : "", allowEmpty: true, hint: "کلیدهای API که این عضو ساخته و استفاده او از پنل (چت، پایگاه دانش، دستیار) شامل می‌شود. با رسیدن به سقف، درخواست‌هایش تا ماه بعد رد می‌شود. ۰ یعنی بدون سقف." });
+                  if (v === null) return;
+                  const n = Number(toEnDigits(v).replace(/[^\d]/g, "") || 0);
+                  await api.team.setAiLimit(m.id, n); notify(n ? "سقف " + toman(n) + " برای " + m.name + " گذاشته شد" : "سقف برداشته شد", "sparkles");
+                }} />
                 <Select className="w-32" label={"نقش " + m.name} value={m.role} onChange={async (v) => { await api.team.setRole(m.id, v as TeamRole); notify("نقش تغییر کرد"); }} options={TEAM_ROLES.map(({ value, label }) => ({ value, label }))} />
                 <IconBtn icon="trash-2" label={"حذف " + m.name} className="hover:text-rose-300" onClick={async () => { if (await confirm(m.name + " از تیم حذف شود؟ دسترسی او فورا قطع می‌شود.", { danger: true, ok: "حذف" })) { await api.team.remove(m.id); notify("عضو حذف شد"); } }} />
               </div>

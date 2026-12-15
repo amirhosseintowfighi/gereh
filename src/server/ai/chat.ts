@@ -44,14 +44,14 @@ function toModel(m: { role: "user" | "assistant"; content: string; attachments: 
 }
 
 /** appends the user's message and streams the answer; the answer is saved when the stream completes */
-export async function chatSend(db: DB, userId: string, chatId: string, content: string, attachments: Attachment[]): Promise<Response | AiError> {
+export async function chatSend(db: DB, userId: string, chatId: string, content: string, attachments: Attachment[], actorId?: string): Promise<Response | AiError> {
   const chat = await ownChat(db, userId, chatId);
   if (!chat) return { http: 404, code: "not_found", message: "گفتگو پیدا نشد." };
   const model = await resolveModel(db, chat.model, [], "chat");
   if (isAiError(model)) return model;
   const bad = validAttachments(attachments, model.vision);
   if (bad) return { http: 400, code: "invalid_request", message: bad };
-  const caller = await panelCaller(db, userId);
+  const caller = await panelCaller(db, userId, actorId);
 
   let system = chat.system.trim();
   let sources: { document: string; score: number; text: string }[] = [];

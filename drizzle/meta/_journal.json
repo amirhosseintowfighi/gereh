@@ -330,6 +330,13 @@
       "when": 1791600048000,
       "tag": "0048_openrouter",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1791600050000,
+      "tag": "0050_ai_member_limits",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,11 @@
 /* Request logs and usage reports for the panel, plus the periodic housekeeping: log retention and the
    low-balance alert. */
 import "server-only";
-import { and, desc, eq, gte, ilike, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { fa } from "@/lib/format";
 import { faDate, faDateTime } from "@/lib/jalali";
 import type { DB } from "../db/client";
-import { aiBodies, aiKeys, aiProjects, aiSettings, aiUsage, users } from "../db/schema";
+import { aiBodies, aiKeys, aiProjects, aiSettings, aiUsage, kv, teamMembers, users } from "../db/schema";
 import { notify } from "../util";
 import { tehranStarts } from "./service";
 
@@ -82,4 +82,55 @@ export async function lowBalanceAlerts(db: DB) {
       await db.update(aiSettings).set({ lowAlertedAt: null }).where(eq(aiSettings.userId, r.userId));
     }
   }
+}
+
+/* ---- spend caps: a heads-up at 80% and a notice at 100%, once per cap and period ---- */
+type CapHit = { userId: string; scope: "key" | "project" | "member"; id: string; name: string; period: "d" | "m"; cap: number; spent: number; to?: string };
+export const capLevel = (spent: number, cap: number) => (cap > 0 && spent >= cap ? 100 : cap > 0 && spent >= cap * 0.8 ? 80 : 0);
+
+export async function capAlerts(db: DB) {
+  const { day, month } = tehranStarts();
+  const hits: CapHit[] = [];
+  const sums = (col: typeof aiUsage.keyId | typeof aiUsage.projectId, ids: string[]) => ids.length ? db.select({ id: col, d: sql<number>`coalesce(sum(${aiUsage.charged}) filter (where ${aiUsage.createdAt} >= ${day.toISOString()}::timestamptz), 0)::bigint`, m: sql<number>`coalesce(sum(${aiUsage.charged}), 0)::bigint` })
+    .from(aiUsage).where(and(inArray(col, ids), gte(aiUsage.createdAt, month))).groupBy(col) : Promise.resolve([]);
+
+  const keys = await db.select().from(aiKeys).where(and(eq(aiKeys.status, "active"), or(gt(aiKeys.dailyCap, 0), gt(aiKeys.monthlyCap, 0))));
+  const ks = new Map((await sums(aiUsage.keyId, keys.map((k) => k.id))).map((r) => [r.id, r]));
+  for (const k of keys) {
+    const r = ks.get(k.id);
+    if (k.dailyCap) hits.push({ userId: k.userId, scope: "key", id: k.id, name: k.name, period: "d", cap: k.dailyCap, spent: Number(r?.d ?? 0) });
+    if (k.monthlyCap) hits.push({ userId: k.userId, scope: "key", id: k.id, name: k.name, period: "m", cap: k.monthlyCap, spent: Number(r?.m ?? 0) });
+  }
+  const projects = await db.select().from(aiProjects).where(gt(aiProjects.monthlyLimit, 0));
+  const ps = new Map((await sums(aiUsage.projectId, projects.map((p) => p.id))).map((r) => [r.id, r]));
+  for (const p of projects) hits.push({ userId: p.userId, scope: "project", id: p.id, name: p.name, period: "m", cap: p.monthlyLimit, spent: Number(ps.get(p.id)?.m ?? 0) });
+
+  // team members with a monthly AI limit: the member hears about it, and so does the owner
+  const members = await db.select({ ownerId: teamMembers.ownerId, memberId: teamMembers.memberId, limit: teamMembers.aiMonthlyLimit, name: users.name }).from(teamMembers).innerJoin(users, eq(users.id, teamMembers.memberId)).where(gt(teamMembers.aiMonthlyLimit, 0));
+  if (members.length) {
+    const ms = await db.select({ owner: aiUsage.userId, member: aiUsage.memberId, m: sql<number>`coalesce(sum(${aiUsage.charged}), 0)::bigint` }).from(aiUsage)
+      .where(and(isNotNull(aiUsage.memberId), gte(aiUsage.createdAt, month), inArray(aiUsage.userId, [...new Set(members.map((m) => m.ownerId))]))).groupBy(aiUsage.userId, aiUsage.memberId);
+    const spentOf = new Map(ms.map((r) => [r.owner + ":" + r.member, Number(r.m)]));
+    for (const m of members) hits.push({ userId: m.ownerId, to: m.memberId, scope: "member", id: m.ownerId + ":" + m.memberId, name: m.name, period: "m", cap: m.limit, spent: spentOf.get(m.ownerId + ":" + m.memberId) ?? 0 });
+  }
+
+  const due = hits.map((h) => ({ ...h, level: capLevel(h.spent, h.cap), key: "ai:cap:" + h.scope + ":" + h.id + ":" + h.period })).filter((h) => h.level);
+  if (!due.length) return 0;
+  const seen = new Map((await db.select().from(kv).where(inArray(kv.key, due.map((h) => h.key)))).map((r) => [r.key, r.value as { p: string; l: number }]));
+  let sent = 0;
+  for (const h of due) {
+    const p = (h.period === "d" ? day : month).toISOString();
+    const was = seen.get(h.key);
+    if (was && was.p === p && was.l >= h.level) continue;
+    await db.insert(kv).values({ key: h.key, value: { p, l: h.level } }).onConflictDoUpdate({ target: kv.key, set: { value: { p, l: h.level } } });
+    const when = h.period === "d" ? "روزانه" : "ماهانه";
+    const what = h.scope === "key" ? "کلید «" + h.name + "»" : h.scope === "project" ? "پروژه «" + h.name + "»" : "عضو تیم «" + h.name + "»";
+    const text = h.level === 100
+      ? "سقف هزینه " + when + " " + what + " در API هوش مصنوعی پر شد (" + fa(h.spent) + " از " + fa(h.cap) + " تومان)؛ درخواست‌های بعدی " + (h.period === "d" ? "تا فردا" : "تا ماه بعد") + " رد می‌شوند مگر سقف را بالا ببرید."
+      : fa(Math.floor((h.spent / h.cap) * 100)) + "٪ از سقف هزینه " + when + " " + what + " در API هوش مصنوعی مصرف شده است (" + fa(h.spent) + " از " + fa(h.cap) + " تومان).";
+    await notify(db, h.userId, "gauge", text);
+    if (h.to) await notify(db, h.to, "gauge", h.level === 100 ? "سقف هزینه ماهانه هوش مصنوعی که صاحب حساب برای شما گذاشته پر شد؛ برای ادامه با او هماهنگ کنید." : "۸۰٪ از سقف هزینه ماهانه هوش مصنوعی شما در این تیم مصرف شده است.");
+    sent++;
+  }
+  return sent;
 }

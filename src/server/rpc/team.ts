@@ -60,6 +60,13 @@ export const teamRpc = {
     if (!res.length) fail("عضو پیدا نشد.", 404);
   }),
 
+  /** the most a member may spend on AI this Tehran month (their keys and panel use); 0 = no limit */
+  "team.setAiLimit": method(z.tuple([z.string().max(40), z.number().int().min(0).max(10_000_000_000)]), async (ctx, [memberId, limit]) => {
+    const a = owner(ctx);
+    const res = await ctx.db.update(teamMembers).set({ aiMonthlyLimit: limit }).where(and(eq(teamMembers.ownerId, a.uid), eq(teamMembers.memberId, memberId))).returning({ id: teamMembers.id });
+    if (!res.length) fail("عضو پیدا نشد.", 404);
+  }),
+
   "team.remove": method(z.tuple([z.string().max(40)]), async (ctx, [memberId]) => {
     const a = owner(ctx);
     await ctx.db.delete(teamMembers).where(and(eq(teamMembers.ownerId, a.uid), eq(teamMembers.memberId, memberId)));
