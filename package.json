@@ -19,6 +19,8 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.5.8",
     "@novnc/novnc": "1.5.0",
+    "@simplewebauthn/browser": "14.0.0",
+    "@simplewebauthn/server": "14.0.3",
     "drizzle-orm": "^0.45.3",
     "gpt-tokenizer": "3.4.0",
     "next": "16.4.6",

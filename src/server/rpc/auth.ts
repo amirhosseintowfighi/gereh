@@ -13,6 +13,10 @@ import { hashPassword, verifyPassword } from "../password";
 import { getSettings } from "../state";
 import { fail, logActivity, logAudit, notify, randomSecret, rid, sha256 } from "../util";
 import { otpyActive, OtpyError, otpyProblem, otpySend, otpyVerify } from "../sms/otpy";
+import { headers } from "next/headers";
+import { authenticationOptions, verifyPasskey } from "../passkeys";
+import { passkeyRow } from "./account";
+import { dropTwofa, heldTwofa } from "../google";
 import type { DB } from "../db/client";
 
 const str = (max = 200) => z.string().max(max);
@@ -160,6 +164,35 @@ export const authRpc = {
     if (!user) fail("کد واردشده درست نیست.");
     if (user!.status === "suspended") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
     return startSession(ctx, user!, t.mail ? "کد ایمیلی" : "کد پیامکی");
+  }),
+
+  /** a passkey sign-in: options for the browser, then the signed answer. A passkey is verified with the device's
+      fingerprint, face or PIN, so it stands for the password and the second factor together */
+  "auth.passkeyOptions": method(z.tuple([]), async (ctx) => {
+    await rateLimit(ctx.db, "passkey:ip:" + ctx.ip, 30, 600);
+    return authenticationOptions(ctx.db, (await headers()).get("origin") ?? undefined);
+  }),
+  "auth.passkeyLogin": method(z.tuple([z.string().max(40), passkeyRow]), async (ctx, [id, response]) => {
+    await rateLimit(ctx.db, "passkeyv:ip:" + ctx.ip, 30, 600);
+    const user = await verifyPasskey(ctx.db, id, response as never, (await headers()).get("origin") ?? undefined);
+    if (user.status === "suspended") fail("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
+    return startSession(ctx, user, "کلید عبور");
+  }),
+
+  /** the second step of a Google sign-in on an account with 2FA (the ticket is an HttpOnly cookie set by the callback) */
+  "auth.googleTwofa": method(z.tuple([str(10)]), async (ctx, [code]) => {
+    await rateLimit(ctx.db, "g2fa:ip:" + ctx.ip, 30, 600);
+    const held = await heldTwofa(ctx.db);
+    if (!held) fail("زمان ورود با گوگل تمام شد؛ دوباره «ورود با گوگل» را بزنید.", 401);
+    if (held!.attempts >= 5) { await dropTwofa(ctx.db, held!.key); fail("تعداد تلاش زیاد بود؛ دوباره «ورود با گوگل» را بزنید.", 429); }
+    const [user] = await ctx.db.select().from(users).where(eq(users.id, held!.userId));
+    if (!user || user.status === "suspended") { await dropTwofa(ctx.db, held!.key); fail("ورود ممکن نیست.", 403); }
+    if (user!.twofaSecret && !(await verifyTotp(user!.twofaSecret, toEnDigits(code))) && !(await redeemRecoveryCode(ctx.db, user!.id, code))) {
+      await ctx.db.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` }).where(eq(otpCodes.phone, held!.key));
+      fail("کد ورود دومرحله‌ای درست نیست.", 401);
+    }
+    await dropTwofa(ctx.db, held!.key);
+    return { ...(await startSession(ctx, user!, "گوگل")), next: held!.next };
   }),
 
   "auth.register": method(z.tuple([z.object({ name: str(80), email: str(120), phone: str(20), password: str(200), ref: str(20).optional() })]), async (ctx, [d]) => {
