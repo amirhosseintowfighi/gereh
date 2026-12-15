@@ -107,6 +107,49 @@ describe("SMS one-time codes", () => {
   });
 });
 
+describe("email one-time codes", () => {
+  it("emails a code only to registered addresses (any case) and signs in with it, once", async () => {
+    await call("auth.sendOtp", "nobody@example.com");
+    expect(outbox).toHaveLength(0);
+    expect(await call("auth.sendOtp", " Demo@Gereh.net ")).toMatchObject({ retryIn: 60 });
+    expect(outbox[0]).toMatchObject({ channel: "email", to: "demo@gereh.net" });
+    const code = /(\d{6})/.exec(outbox[0].text)![1];
+    expect(await fails("auth.verifyOtp", "demo@gereh.net", code === "000000" ? "111111" : "000000")).toContain("درست نیست");
+    expect(await call("auth.verifyOtp", "DEMO@gereh.net", code)).toMatchObject({ userId: "u1" });
+    expect(jar.has("gereh_sid")).toBe(true);
+    expect(await fails("auth.verifyOtp", "demo@gereh.net", code)).toContain("منقضی");
+  });
+
+  it("an emailed code is not an SMS code: it does not work for the phone number, and SMS codes do not work for the email", async () => {
+    await call("auth.sendOtp", "demo@gereh.net");
+    const mailCode = /(\d{6})/.exec(outbox[0].text)![1];
+    expect(await fails("auth.verifyOtp", "09121234567", mailCode)).toContain("منقضی");
+    await call("auth.sendOtp", "09121234567");
+    const smsCode = /(\d{6})/.exec(outbox[0].text)![1];
+    if (smsCode !== mailCode) expect(await fails("auth.verifyOtp", "demo@gereh.net", smsCode)).toContain("درست نیست");
+  });
+
+  it("an emailed code does not skip 2FA", async () => {
+    await asUser();
+    const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    await call("account.setTwofa", true, secret, await totp(secret));
+    jar.clear();
+    outbox.length = 0;
+    await call("auth.sendOtp", "demo@gereh.net");
+    const code = /(\d{6})/.exec(outbox[0].text)![1];
+    expect(await fails("auth.verifyOtp", "demo@gereh.net", code)).toBe("TWOFA_REQUIRED");
+    expect(jar.has("gereh_sid")).toBe(false);
+    expect(await call("auth.verifyOtp", "demo@gereh.net", code, await totp(secret))).toMatchObject({ userId: "u1" });
+  });
+
+  it("rejects malformed input and limits emails per address", async () => {
+    expect(await fails("auth.sendOtp", "not-an-email@")).toContain("ایمیل معتبر نیست");
+    expect(await fails("auth.sendOtp", "12345")).toContain("موبایل");
+    for (let i = 0; i < 3; i++) await call("auth.sendOtp", "demo@gereh.net");
+    expect(await fails("auth.sendOtp", "demo@gereh.net")).toContain("تعداد تلاش‌ها زیاد است");
+  });
+});
+
 describe("registration and recovery", () => {
   const reg = { name: "سارا نوری", email: "Sara@Example.com", phone: "09351112233", password: "Abcdefg1" };
   it("registers, lowercases the email, and blocks duplicates", async () => {

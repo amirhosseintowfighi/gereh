@@ -152,8 +152,9 @@ export const api = {
   auth: {
     login: (id: string, password: string, code?: string) => rpc<Session>("auth.login", id, password, ...(code ? [code] : [])),
     /** retryIn: seconds before «ارسال دوباره» (the SMS service may ask for longer) */
-    sendOtp: (phone: string) => rpc<{ retryIn: number; notice?: string }>("auth.sendOtp", phone),
-    verifyOtp: (phone: string, code: string, tfa?: string) => rpc<Session>("auth.verifyOtp", phone, code, tfa),
+    /** a mobile number (SMS) or an email address */
+    sendOtp: (to: string) => rpc<{ retryIn: number; notice?: string }>("auth.sendOtp", to),
+    verifyOtp: (to: string, code: string, tfa?: string) => rpc<Session>("auth.verifyOtp", to, code, tfa),
     register: (d: { name: string; email: string; phone: string; password: string; ref?: string }) => rpc<Session>("auth.register", d),
     forgot: (email: string) => rpc<boolean>("auth.forgot", email),
     logout: () => rpc("auth.logout"),

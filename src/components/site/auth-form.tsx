@@ -19,7 +19,7 @@ export function AuthForm() {
   const next = safeNext(params.get("next"));
   const session = useSession();
   const [mode, setMode] = useState(params.get("ref") || params.get("mode") === "register" ? "register" : params.get("mode") === "otp" ? "otp" : "login");
-  const [f, setF] = useState({ id: "", password: "", name: "", email: "", phone: "", agree: false });
+  const [f, setF] = useState({ id: "", password: "", name: "", email: "", phone: "", who: "", agree: false });
   const [show, setShow] = useState(false);
   const [otpStep, setOtpStep] = useState(0);
   const [code, setCode] = useState("");
@@ -37,6 +37,9 @@ export function AuthForm() {
   const wrap = (fn: () => Promise<void>) => async () => { setError(""); try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "خطایی رخ داد"); } };
   const switchMode = (m: string) => { setMode(m); setOtpStep(0); setError(""); setTfa(null); };
   const phone = toEnDigits(f.phone.trim());
+  // «ورود با کد»: an email address gets the code by email, a mobile number by SMS
+  const who = toEnDigits(f.who.trim());
+  const byMail = who.includes("@");
   const errorLine = error ? <div role="alert" className="text-xs text-rose-300 flex gap-1.5"><Icon name="circle-alert" size={14} />{error}</div> : null;
 
   if (mode === "forgot") return (
@@ -85,14 +88,18 @@ export function AuthForm() {
           })} className={BTN_P + " w-full h-12"}><Icon name="log-in" size={17} /> ورود</AsyncButton>
         </>}
         {mode === "otp" && (otpStep === 0 ? <>
-          <Field label="شماره موبایل" hint="کد یک‌بارمصرف پیامک می‌شود."><input name="tel" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} dir="ltr" inputMode="tel" className={INPUT + " text-start h-12 tabular"} placeholder="09121234567" /></Field>
+          <Field label="ایمیل یا شماره موبایل" hint="کد یک‌بارمصرف به ایمیل‌تان فرستاده یا به موبایل‌تان پیامک می‌شود."><input name="username" value={f.who} onChange={set("who")} dir="ltr" autoComplete="username" className={INPUT + " text-start h-12 tabular"} placeholder="09121234567 / name@example.com" /></Field>
           {errorLine}
-          <AsyncButton onClick={wrap(async () => { const r = await api.auth.sendOtp(phone); setOtpStep(1); setTimer(r?.retryIn ?? 90); setCode(""); if (r?.notice) notify(r.notice, "clock"); })} className={BTN_P + " w-full h-12"}><Icon name="smartphone" size={17} /> دریافت کد</AsyncButton>
+          <AsyncButton onClick={wrap(async () => {
+            if (!who) throw new Error("ایمیل یا شماره موبایل را وارد کنید.");
+            if (byMail ? !EMAIL_RE.test(who.toLowerCase()) : !PHONE_RE.test(who)) throw new Error(byMail ? "ایمیل معتبر نیست." : "شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.");
+            const r = await api.auth.sendOtp(who); setOtpStep(1); setTimer(r?.retryIn ?? 90); setCode(""); if (r?.notice) notify(r.notice, "clock");
+          })} className={BTN_P + " w-full h-12"}><Icon name={byMail ? "mail" : "smartphone"} size={17} /> دریافت کد</AsyncButton>
         </> : <>
-          <p className="text-sm text-white/60 text-center">کد ارسال‌شده به <span className="ltr tabular text-white">{phone}</span> را وارد کنید.</p>
-          <OtpInput value={code} onChange={setCode} label="کد پیامکی" />
+          <p className="text-sm text-white/60 text-center leading-7">کد ارسال‌شده به <span className="ltr tabular text-white break-all">{who}</span> را وارد کنید.{byMail && <span className="block text-xs text-white/50">اگر ایمیل نرسید، پوشه اسپم را هم ببینید. کد ۱۰ دقیقه معتبر است.</span>}</p>
+          <OtpInput value={code} onChange={setCode} label={byMail ? "کد ایمیل‌شده" : "کد پیامکی"} />
           <div className="text-center text-xs text-white/55" aria-live="polite">{timer > 0 ? "ارسال دوباره تا " + fa(timer) + " ثانیه دیگر" : (
-            <AsyncButton className="text-white/80 hover:text-white" onClick={wrap(async () => { const r = await api.auth.sendOtp(phone); setTimer(r?.retryIn ?? 90); notify(r?.notice ?? "کد دوباره ارسال شد", r?.notice ? "clock" : "smartphone"); })}>ارسال دوباره کد</AsyncButton>
+            <AsyncButton className="text-white/80 hover:text-white" onClick={wrap(async () => { const r = await api.auth.sendOtp(who); setTimer(r?.retryIn ?? 90); notify(r?.notice ?? "کد دوباره ارسال شد", r?.notice ? "clock" : byMail ? "mail" : "smartphone"); })}>ارسال دوباره کد</AsyncButton>
           )}</div>
           {errorLine}
           {tfa !== null && (
@@ -103,10 +110,10 @@ export function AuthForm() {
           )}
           <AsyncButton onClick={wrap(async () => {
             if (tfa !== null && tfa.length !== 6) throw new Error("کد ۶ رقمی اپلیکیشن را کامل وارد کنید.");
-            try { done(await api.auth.verifyOtp(phone, code, tfa ?? undefined)); }
+            try { done(await api.auth.verifyOtp(who, code, tfa ?? undefined)); }
             catch (e) { if (e instanceof Error && e.message === "TWOFA_REQUIRED") { setTfa(""); return; } throw e; }
           })} className={BTN_P + " w-full h-12"}>تأیید و ورود</AsyncButton>
-          <button type="button" onClick={() => { setOtpStep(0); setTfa(null); }} className="w-full text-xs text-white/50 hover:text-white">تغییر شماره</button>
+          <button type="button" onClick={() => { setOtpStep(0); setTfa(null); }} className="w-full text-xs text-white/50 hover:text-white">{byMail ? "تغییر ایمیل" : "تغییر شماره"}</button>
         </>)}
         {mode === "register" && <>
           <Field label="نام و نام خانوادگی"><input name="name" autoComplete="name" value={f.name} onChange={set("name")} className={INPUT + " h-12"} /></Field>
