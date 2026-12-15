@@ -114,7 +114,7 @@ export const FAILURES: Record<FailureKind, { title: string; explain: string; fix
   health: {
     title: "بررسی سلامت ناموفق",
     explain: "نسخه جدید اجرا شد اما به بررسی سلامت پاسخ موفق نداد؛ نسخه قبلی همچنان فعال ماند.",
-    fix: ["مسیر سلامت را بررسی کنید: باید بدون ورود و با کد ۲xx پاسخ دهد.", "اگر اپ دیر بالا می‌آید، «مهلت شروع» بررسی سلامت را بیشتر کنید.", "لاگ‌های اپ را برای خطای زمان اجرا (اتصال پایگاه داده، متغیر محیطی جاافتاده) ببینید."],
+    fix: ["اگر کد ۵۰۰ گرفته‌اید، اپ اجرا شده اما خطا می‌دهد؛ اغلب اتصال به پایگاه داده (برای وردپرس: «Error establishing a database connection»). لاگ اپ و وضعیت پایگاه داده متصل را ببینید.", "مسیر سلامت را بررسی کنید: باید بدون ورود و با کد ۲xx پاسخ دهد.", "اگر اپ دیر بالا می‌آید، «مهلت شروع» بررسی سلامت را بیشتر کنید.", "لاگ‌های اپ را برای خطای زمان اجرا (اتصال پایگاه داده، متغیر محیطی جاافتاده) ببینید."],
   },
   timeout: {
     title: "زمان بیلد تمام شد",
@@ -128,6 +128,9 @@ const RULES: [FailureKind, RegExp][] = [
   ["oom", /OOMKilled|JavaScript heap out of memory|Cannot allocate memory|Out of memory|exit code 137|signal: killed/i],
   ["start", /Missing script:? "?start"?|No start command could be found|no start command|Nixpacks was unable to generate a build plan|could not determine how to start/i],
   ["deps", /npm ERR!|ERESOLVE|ERR_PNPM_|error An unexpected error occurred: .*yarn|Could not find a version that satisfies|No matching distribution found|Your requirements could not be resolved|missing go\.sum entry|go: .* not found|failed to select a version for|Bundler could not find compatible versions|pip.*subprocess-exited-with-error/i],
+  // the app answers but with a server error (e.g. WordPress «Error establishing a database connection»): not a
+  // port problem, even when restarts in between left "connection refused" lines in the same log
+  ["health", /probe failed with statuscode: 5\d\d/i],
   ["port", /connect: connection refused|ECONNREFUSED|port mismatch|no process listening on port/i],
   ["health", /did not become healthy|Readiness probe failed|Startup probe failed|Liveness probe failed|health check failed/i],
 ];

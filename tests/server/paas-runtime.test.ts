@@ -29,6 +29,8 @@ describe("shared helpers", () => {
     expect(classifyFailure("No start command could be found")).toBe("start");
     expect(classifyFailure("Readiness probe failed: dial tcp 10.0.0.1:3000: connect: connection refused\nERROR: did not become healthy")).toBe("port");
     expect(classifyFailure("Readiness probe failed: HTTP probe failed with statuscode: 503")).toBe("health");
+    // WordPress without its database: 500 from the app, with a restart's "connection refused" in the same log
+    expect(classifyFailure("pod wp-1: Startup probe failed: Get \"http://10.42.0.138:80/\": dial tcp 10.42.0.138:80: connect: connection refused\npod wp-1: Startup probe failed: HTTP probe failed with statuscode: 500")).toBe("health");
     expect(classifyFailure("ERROR: build timed out after 20 minutes")).toBe("timeout");
     expect(classifyFailure("ERROR: build step exited with code 1")).toBe("");
   });
@@ -133,6 +135,33 @@ describe("deploy failures, limits and events", () => {
       expect(d.status).toBe("failed");
       expect((await call<{ failure: string }>("paas.deployment", d.id)).failure).toBe(kind);
     }
+  });
+
+  it("a first release that turns healthy after the deadline becomes live (e.g. its database finished setting up late)", async () => {
+    await asUser();
+    const id = await call<string>("paas.createApp", gitApp({ name: "rt-late", gitUrl: "https://github.com/acme/sim-unhealthy.git" }));
+    await settle();
+    const x = await db();
+    const [d] = await deps(id);
+    expect(d.status).toBe("failed");
+    expect((await row(id)).status).toBe("failed");
+    await paasCollect(x);
+    expect((await row(id)).status).toBe("failed");
+    // the pods come up later (the simulated driver reports healthy once the URL no longer says so)
+    await x.update(paasApps).set({ gitUrl: "https://github.com/acme/api.git" }).where(eq(paasApps.id, id));
+    await paasCollect(x);
+    const app = await row(id);
+    expect(app.status).toBe("running");
+    expect(app.liveDeployment).toBe(d.id);
+    const [after] = await deps(id);
+    expect(after.status).toBe("live");
+    expect(after.log).toContain("after the deadline");
+    // a deploy error (nothing released) is never promoted
+    const bad = await call<string>("paas.createApp", gitApp({ name: "rt-late-deps", gitUrl: "https://github.com/acme/sim-baddeps.git" }));
+    await settle();
+    await x.update(paasApps).set({ gitUrl: "https://github.com/acme/api.git" }).where(eq(paasApps.id, bad));
+    await paasCollect(x);
+    expect((await row(bad)).status).toBe("failed");
   });
 
   it("build timeout follows the plan's limit", async () => {

@@ -289,6 +289,31 @@ export function dropDatabaseCmds(d: DbSpec, name: string): Exec[] {
 }
 
 /** first-run setup once the server answers (idempotent); `host` is the in-cluster service name */
+/** MySQL/MariaDB first start cut short: the official image creates the app user, the database and
+    root's password only once, while the data directory is empty. If that first start is interrupted
+    (its temporary server did not answer within the image's ~30 s, e.g. CPU-throttled on a small plan),
+    the next start finds a data directory and skips the setup: the app gets "Host … is not allowed to
+    connect" and root has no password. When the app user cannot log in but root still answers without
+    a password on the local socket, this finishes that setup from the container's own variables
+    (no secret on the command line). Otherwise it changes nothing. $1 client, $2 variable prefix. */
+export const MY_REPAIR = [
+  'C="$1"; eval "U=\\${$2_USER} P=\\${$2_PASSWORD} R=\\${$2_ROOT_PASSWORD} N=\\${$2_DATABASE}"',
+  '"$C" -h127.0.0.1 -u"$U" -p"$P" -e "SELECT 1" "$N" >/dev/null 2>&1 && exit 0',
+  '"$C" -uroot -e "SELECT 1" >/dev/null 2>&1 || { echo "the database user cannot log in" >&2; exit 1; }',
+  "q() { printf %s \"$1\" | sed -e 's/\\\\/\\\\\\\\/g' -e \"s/'/''/g\"; }",
+  "u=$(q \"$U\") p=$(q \"$P\") r=$(q \"$R\") n=$(printf %s \"$N\" | sed 's/`/``/g')",
+  '"$C" -uroot -e "CREATE DATABASE IF NOT EXISTS \\`$n\\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS \'$u\'@\'%\' IDENTIFIED BY \'$p\'; ALTER USER \'$u\'@\'%\' IDENTIFIED BY \'$p\'; GRANT ALL PRIVILEGES ON \\`$n\\`.* TO \'$u\'@\'%\'; CREATE USER IF NOT EXISTS \'root\'@\'%\' IDENTIFIED BY \'$r\'; ALTER USER \'root\'@\'%\' IDENTIFIED BY \'$r\'; GRANT ALL PRIVILEGES ON *.* TO \'root\'@\'%\' WITH GRANT OPTION; DROP USER IF EXISTS \'root\'@\'127.0.0.1\', \'root\'@\'::1\'; ALTER USER \'root\'@\'localhost\' IDENTIFIED BY \'$r\'; FLUSH PRIVILEGES;"',
+  // MariaDB's readiness check (healthcheck.sh) signs in as `healthcheck` from a file the skipped setup never
+  // wrote; without it the database stops being Ready the moment root has a password
+  'if [ "$2" = MARIADB ] && [ ! -s /var/lib/mysql/.my-healthcheck.cnf ]; then',
+  '  H=$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)',
+  "  \"$C\" -uroot -p\"$R\" -e \"CREATE USER IF NOT EXISTS healthcheck@localhost IDENTIFIED BY '$H'; ALTER USER healthcheck@localhost IDENTIFIED BY '$H'; CREATE USER IF NOT EXISTS healthcheck@'127.0.0.1' IDENTIFIED BY '$H'; ALTER USER healthcheck@'127.0.0.1' IDENTIFIED BY '$H'; CREATE USER IF NOT EXISTS healthcheck@'::1' IDENTIFIED BY '$H'; ALTER USER healthcheck@'::1' IDENTIFIED BY '$H'; GRANT USAGE ON *.* TO healthcheck@localhost, healthcheck@'127.0.0.1', healthcheck@'::1'; FLUSH PRIVILEGES;\"",
+  '  (umask 077; printf "[mariadb-client]\\nport=3306\\nsocket=/run/mysqld/mysqld.sock\\nuser=healthcheck\\npassword=%s\\n" "$H" > /var/lib/mysql/.my-healthcheck.cnf)',
+  '  chown mysql:mysql /var/lib/mysql/.my-healthcheck.cnf 2>/dev/null || true',
+  'fi',
+  'echo "finished the interrupted first-start setup"',
+].join("\n");
+
 export function initCmds(d: DbSpec, host: string): Exec[] {
   switch (d.engine) {
     case "mssql": return [sqlcmd(`IF DB_ID(N${lit(d.dbName)}) IS NULL CREATE DATABASE ${msId(d.dbName)}`)];
@@ -300,6 +325,7 @@ export function initCmds(d: DbSpec, host: string): Exec[] {
     }
     case "couchdb": return [sh('for x in _users _replicator "$3"; do curl -sS -o /dev/null -u "$1:$2" -X PUT "http://127.0.0.1:5984/$x"; done', d.username, d.password, d.dbName)];
     case "arangodb": return [sh('arangosh --server.endpoint tcp://127.0.0.1:8529 --server.username root --server.password "$ARANGO_ROOT_PASSWORD" --javascript.execute-string "$1"', `if (!db._databases().includes(${js(d.dbName)})) db._createDatabase(${js(d.dbName)});`)];
+    case "mysql": case "mariadb": return [sh(MY_REPAIR, d.engine === "mariadb" ? "mariadb" : "mysql", d.engine === "mariadb" ? "MARIADB" : "MYSQL")];
     default: return [];
   }
 }

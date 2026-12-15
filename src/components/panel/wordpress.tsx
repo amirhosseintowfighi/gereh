@@ -6,7 +6,7 @@ import { fa, toman } from "@/lib/format";
 import { PAAS_NAME_RE } from "@/lib/paas";
 import { api, useDB } from "@/lib/store";
 import type { PaasApp } from "@/lib/types";
-import { WP_PLANS, wpMonthly, wpPlanOf, type WpPlan } from "@/lib/wordpress";
+import { WP_IMAGE, WP_PLANS, wpMonthly, wpPlanOf, type WpPlan } from "@/lib/wordpress";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
 import { Badge, Card, Field } from "../ui";
@@ -67,6 +67,7 @@ function SiteRow({ s }: { s: PaasApp }) {
           <Link href={("/panel/apps/" + s.id) as never} className={BTN_G + BTN_SM}><Icon name="settings-2" size={14} />دامنه، لاگ و منابع</Link>
           <button type="button" onClick={() => setImp(true)} className={BTN_G + BTN_SM}><Icon name="upload" size={14} />انتقال از cPanel</button>
           {plan && <AsyncButton className={BTN_G + BTN_SM} confirmText={"بسته به " + (plan.id === "eco" ? "توربو" : "اکو") + " تغییر کند؟ سایت چند ثانیه راه‌اندازی مجدد می‌شود."} onClick={async () => { await api.wp.changePlan(s.id, plan.id === "eco" ? "turbo" : "eco"); notify("بسته تغییر کرد", "gauge"); }}>{plan.id === "eco" ? "ارتقا به توربو" : "تغییر به اکو"}</AsyncButton>}
+          {s.image !== WP_IMAGE && <AsyncButton className={BTN_G + BTN_SM} confirmText="سایت به نسخه جدید PHP و وب‌سرور منتقل شود؟ فایل‌ها و پایگاه داده دست نمی‌خورند و سایت چند ثانیه راه‌اندازی مجدد می‌شود. افزونه‌های قدیمی را قبلش به‌روز کنید." onClick={async () => { await api.wp.upgradeRuntime(s.id); notify("ارتقا شروع شد", "circle-arrow-up"); }}><Icon name="circle-arrow-up" size={14} />ارتقای PHP</AsyncButton>}
         </div>
       </div>
       {job?.status === "failed" && <pre dir="ltr" className="mt-3 text-start text-[11px] leading-5 font-mono bg-black/40 rounded-xl p-3 max-h-40 overflow-auto whitespace-pre-wrap">{job.output.split("\n").slice(-8).join("\n")}</pre>}

@@ -554,6 +554,7 @@ export const api = {
     create: (i: { name: string; plan: "eco" | "turbo"; uploadId?: string; keepUrl?: boolean }) => rpc<string>("wp.create", i),
     import: (appId: string, uploadId: string, keepUrl: boolean) => rpc<string>("wp.import", appId, uploadId, keepUrl),
     changePlan: (appId: string, plan: "eco" | "turbo") => rpc("wp.changePlan", appId, plan),
+    upgradeRuntime: (appId: string) => rpc("wp.upgradeRuntime", appId),
     /** streams a site backup (.tar.gz or .zip) to the server */
     upload: (file: File, onProgress?: (pct: number) => void) => new Promise<{ uploadId: string; bytes: number }>((resolve, reject) => {
       const x = new XMLHttpRequest();

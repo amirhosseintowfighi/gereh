@@ -1,7 +1,7 @@
 /* Gereh Apps background jobs. Builds and rollouts are started once and then polled with short
    follow-up jobs, so a long build never blocks the worker. */
 import "server-only";
-import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { faDate } from "@/lib/jalali";
 import { engineOf, hourlyOf } from "@/lib/paas";
 import { classifyFailure, FAILURES } from "@/lib/paas-runtime";
@@ -322,7 +322,28 @@ export async function paasBilling(db: DB) {
 }
 
 /* ---------- every 5 minutes: metrics + custom domain checks ---------- */
+/** a first deployment that missed the 10-minute rollout deadline keeps running in the cluster: when its
+    pods turn healthy later (e.g. its database finished setting up), it becomes the live version and the app
+    stops showing as failed. Only released versions (a health/port failure), from the last 7 days. */
+export async function recoverLateRollouts(db: DB, d?: PaasDriver) {
+  const failed = await db.select().from(paasApps).where(and(eq(paasApps.status, "failed"), isNull(paasApps.liveDeployment)));
+  for (const app of failed) {
+    const [dep] = await db.select().from(paasDeployments).where(and(eq(paasDeployments.appId, app.id), eq(paasDeployments.target, "production"))).orderBy(desc(paasDeployments.createdAt)).limit(1);
+    if (!dep || dep.status !== "failed" || !dep.image || !["health", "port", ""].includes(dep.failure ?? "")) continue;
+    if (!dep.finishedAt || dep.finishedAt < new Date(Date.now() - 7 * 86400_000)) continue;
+    d ??= await paas();
+    if (!(await d.rolloutReady(await appSpec(db, app)).catch(() => false))) continue;
+    await db.transaction(async (tx) => {
+      await tx.update(paasDeployments).set({ status: "live", log: (dep.log + "\n==> Became healthy after the deadline; live").slice(-MAX_LOG) }).where(eq(paasDeployments.id, dep.id));
+      await tx.update(paasApps).set({ status: "running", liveDeployment: dep.id }).where(and(eq(paasApps.id, app.id), eq(paasApps.status, "failed")));
+    });
+    await logEvent(db, app.id, "deploy", "نسخه " + dep.id + " دیرتر از مهلت سالم شد و اکنون فعال است");
+    await notify(db, app.userId, "circle-check", "اپ " + app.name + " سالم شد و اکنون در دسترس است");
+  }
+}
+
 export async function paasCollect(db: DB) {
+  await recoverLateRollouts(db).catch((e) => console.warn("[paas] late rollouts", e));
   const plans = new Map((await db.select().from(paasPlans)).map((p) => [p.id, p]));
   const apps = await db.select().from(paasApps).where(eq(paasApps.status, "running"));
   const dbs = await db.select().from(paasDbs).where(eq(paasDbs.status, "running"));

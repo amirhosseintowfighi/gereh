@@ -30,7 +30,7 @@ describe("managed WordPress", () => {
     const id = await call<string>("wp.create", { name: "my-blog", plan: "eco", uploadId: up.body.result.uploadId, keepUrl: false });
     await settle();
     const s = await site(id);
-    expect(s).toMatchObject({ product: "wordpress", wpPlan: "eco", status: "running", diskGb: 10, diskMount: "/var/www/html", image: "wordpress:6.7-php8.3-apache" });
+    expect(s).toMatchObject({ product: "wordpress", wpPlan: "eco", status: "running", diskGb: 10, diskMount: "/var/www/html", image: "wordpress:7.2-php8.4-apache" });
     expect(s.jobs.find((j) => j.kind === "import")).toMatchObject({ status: "succeeded" });
     const row = (await (await db()).select().from(paasApps).where(eq(paasApps.id, id)))[0];
     const spec = await appSpec(await db(), row);
@@ -44,6 +44,15 @@ describe("managed WordPress", () => {
     await settle();
     expect(await site(id)).toMatchObject({ wpPlan: "turbo", planId: "app-small", diskGb: 25, cdn: true });
     expect(await fails("wp.import", id, "bogus-upload-id-123456", false)).toContain("پیدا نشد");
+
+    // a site made on an older image moves to the current one with a release, keeping its disk
+    expect(await fails("wp.upgradeRuntime", id)).toContain("آخرین نسخه");
+    await (await db()).update(paasApps).set({ image: "wordpress:6.7-php8.3-apache" }).where(eq(paasApps.id, id));
+    await call("wp.upgradeRuntime", id);
+    await settle();
+    const up2 = await site(id);
+    expect(up2).toMatchObject({ image: "wordpress:7.2-php8.4-apache", status: "running", diskGb: 25 });
+    expect(up2.deployments[0]).toMatchObject({ trigger: "config", status: "live" });
   });
 
   it("import scripts are valid shell and the job mounts the site disk", () => {
