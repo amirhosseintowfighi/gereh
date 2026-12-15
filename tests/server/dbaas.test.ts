@@ -8,7 +8,7 @@ import { context } from "@/server/ctx";
 import { paasDbBackups, paasDbPanels, paasDbs, users } from "@/server/db/schema";
 import { bakRestoreSql, simState } from "@/server/paas/dbaas";
 import { dumpPathFor } from "@/server/paas/dbaas-service";
-import { createUserCmds, htpasswd, inspectCmds, parseTsv, setGrantsCmds } from "@/server/paas/engines";
+import { createUserCmds, htpasswd, initCmds, inspectCmds, MY_REPAIR, parseTsv, setGrantsCmds } from "@/server/paas/engines";
 import { exitCode, frame, frameReader } from "@/server/paas/exec";
 import { dbObjects, publicObjects } from "@/server/paas/kubernetes";
 import { connectionUrl, dbSpec } from "@/server/paas/service";
@@ -257,6 +257,18 @@ describe("helpers", () => {
     expect(my[0][4]).toContain("GRANT SELECT, INSERT");
     expect(inspectCmds.query(d, "shop", "select 1;")[5]).toBe("BEGIN READ ONLY; SET LOCAL statement_timeout = 5000; SELECT coalesce(json_agg(t), '[]') FROM (SELECT * FROM (select 1) q LIMIT 501) t");
     expect(parseTsv("a\tb\nx\\ty\tNULL\n", true)).toEqual({ columns: ["a", "b"], rows: [["x\ty", null]] });
+  });
+
+  it("first-run setup finishes an interrupted MySQL/MariaDB first start, from the container's own variables", () => {
+    const d = { id: "pdb-1", userId: "u1", name: "wp", engine: "mariadb", version: "11.4", cpu: 0.5, ramMb: 512, diskGb: 10, username: "u_wp", password: "secret-pw", dbName: "wp", publicAccess: false };
+    const [maria] = initCmds(d, "wp.db");
+    expect(maria).toEqual(["/bin/sh", "-c", MY_REPAIR, "sh", "mariadb", "MARIADB"]);
+    expect(initCmds({ ...d, engine: "mysql" }, "wp.db")[0].slice(4)).toEqual(["mysql", "MYSQL"]);
+    // no secret on the command line; a working app login exits before anything changes
+    expect(maria.join(" ")).not.toContain("secret-pw");
+    expect(MY_REPAIR.indexOf("&& exit 0")).toBeLessThan(MY_REPAIR.indexOf("CREATE USER"));
+    // only when root still answers without a password (the half-initialised state)
+    expect(MY_REPAIR).toContain('-uroot -e "SELECT 1" >/dev/null 2>&1 || {');
   });
 
   it("exec frames round-trip and statuses map to exit codes", () => {

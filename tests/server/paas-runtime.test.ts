@@ -29,6 +29,8 @@ describe("shared helpers", () => {
     expect(classifyFailure("No start command could be found")).toBe("start");
     expect(classifyFailure("Readiness probe failed: dial tcp 10.0.0.1:3000: connect: connection refused\nERROR: did not become healthy")).toBe("port");
     expect(classifyFailure("Readiness probe failed: HTTP probe failed with statuscode: 503")).toBe("health");
+    // WordPress without its database: 500 from the app, with a restart's "connection refused" in the same log
+    expect(classifyFailure("pod wp-1: Startup probe failed: Get \"http://10.42.0.138:80/\": dial tcp 10.42.0.138:80: connect: connection refused\npod wp-1: Startup probe failed: HTTP probe failed with statuscode: 500")).toBe("health");
     expect(classifyFailure("ERROR: build timed out after 20 minutes")).toBe("timeout");
     expect(classifyFailure("ERROR: build step exited with code 1")).toBe("");
   });
