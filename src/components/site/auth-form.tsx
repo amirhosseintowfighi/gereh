@@ -14,7 +14,7 @@ import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/br
 import { NO_SUPPORT, passkeyError } from "../panel/passkeys";
 
 
-export function AuthForm({ google = false }: { google?: boolean }) {
+export function AuthForm() {
   const { notify } = useApp();
   const router = useRouter();
   const params = useSearchParams();
@@ -28,6 +28,9 @@ export function AuthForm({ google = false }: { google?: boolean }) {
   const [timer, setTimer] = useState(0);
   const [error, setError] = useState(params.get("error")?.slice(0, 200) ?? "");
   const [sentForgot, setSentForgot] = useState(false);
+  // the page is static: whether Google sign-in is configured on this server is asked once
+  const [google, setGoogle] = useState(false);
+  useEffect(() => { api.auth.providers().then((p) => setGoogle(p.google), () => {}); }, []);
   const [tfa, setTfa] = useState<string | null>(null); // null = no 2FA step yet
   const ref = params.get("ref") || "";
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));

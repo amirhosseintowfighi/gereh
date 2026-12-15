@@ -16,7 +16,7 @@ import { otpyActive, OtpyError, otpyProblem, otpySend, otpyVerify } from "../sms
 import { headers } from "next/headers";
 import { authenticationOptions, verifyPasskey } from "../passkeys";
 import { passkeyRow } from "./account";
-import { dropTwofa, heldTwofa } from "../google";
+import { dropTwofa, googleEnabled, heldTwofa } from "../google";
 import type { DB } from "../db/client";
 
 const str = (max = 200) => z.string().max(max);
@@ -168,6 +168,9 @@ export const authRpc = {
 
   /** a passkey sign-in: options for the browser, then the signed answer. A passkey is verified with the device's
       fingerprint, face or PIN, so it stands for the password and the second factor together */
+  /** sign-in methods this server offers beyond password and codes (read by the static /auth page) */
+  "auth.providers": method(z.tuple([]), async () => ({ google: googleEnabled() })),
+
   "auth.passkeyOptions": method(z.tuple([]), async (ctx) => {
     await rateLimit(ctx.db, "passkey:ip:" + ctx.ip, 30, 600);
     return authenticationOptions(ctx.db, (await headers()).get("origin") ?? undefined);

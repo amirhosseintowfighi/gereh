@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import { Suspense } from "react";
 import { VirguleLink, Wordmark } from "@/components/brand";
 import { GirihField } from "@/components/girih";
 import { Icon } from "@/components/icon";
 import { AuthForm } from "@/components/site/auth-form";
-import { googleEnabled } from "@/server/google";
 
 export const metadata: Metadata = {
   title: "ورود و ثبت‌نام",
@@ -14,9 +12,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-export default async function AuthPage() {
-  await connection(); // «ورود با گوگل» shows only when GOOGLE_CLIENT_ID/SECRET are set on this server
-  const google = googleEnabled();
+export default function AuthPage() {
   return (
     <div className="fade-page min-h-[calc(100vh-88px)] grid lg:grid-cols-2">
       <div className="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 border-e border-white/[0.08]">
@@ -35,7 +31,7 @@ export default async function AuthPage() {
       </div>
       <div className="flex items-center justify-center px-4 sm:px-6 py-12">
         <div className="w-full max-w-md">
-          <Suspense><AuthForm google={google} /></Suspense>
+          <Suspense><AuthForm /></Suspense>
         </div>
       </div>
     </div>
