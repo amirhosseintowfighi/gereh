@@ -1,15 +1,17 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, like, ne, or, sql } from "drizzle-orm";
+import { and, eq, like, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
 import { verifyTotp } from "@/lib/totp";
-import { rateLimit } from "../auth";
+import { checkOtp, clearRateLimit, issueOtp, rateLimit } from "../auth";
+import { redeemRecoveryCode } from "../account-extras";
 import { hideOnboarding, markPhoneVerified, onboardingOf, phoneVerified } from "../onboarding";
 import { confirmPhoneCode, sendPhoneCode } from "./auth";
-import { method, needUser } from "../ctx";
+import { method, needUser, type Ctx } from "../ctx";
+import { sendEmail, sendSms } from "../messaging";
 import { headers } from "next/headers";
-import { apiTokens, notifications, passkeys, recoveryCodes, sessions, sshKeys, users } from "../db/schema";
+import { apiTokens, notifications, otpCodes, passkeys, recoveryCodes, sessions, sshKeys, users } from "../db/schema";
 import { addPasskey, passkeyRow, registrationOptions } from "../passkeys";
 import { googleEnabled } from "../google";
 import { hashPassword, verifyPassword } from "../password";
@@ -30,6 +32,28 @@ const TOKEN_TTL: Record<string, number | null> = { "۳۰ روز": 30, "۹۰ رو
 const tokenOwner = (a: ReturnType<typeof needUser>) => { if (a.uid !== a.user.id) fail("فقط صاحب حساب می‌تواند توکن API بسازد یا باطل کند.", 403); return a; };
 /** the passkey belongs to the person signed in, never to an account they act for */
 const ownSelf = (a: ReturnType<typeof needUser>) => { if (a.uid !== a.user.id) fail("هنگام کار در حساب دیگری نمی‌توان کلید عبور را تغییر داد.", 403); return a.user; };
+
+/* ---- the email and mobile: password resets and sign-in codes go there, so whoever holds them holds the account.
+   Changing one takes the password (and the second factor) plus a code sent to the new destination ---- */
+const contactKind = z.enum(["email", "phone"]);
+type Kind = z.infer<typeof contactKind>;
+const CONTACT_TTL_MS = 10 * 60_000;
+const ticketKey = (uid: string, kind: Kind) => "contact:" + uid + ":" + kind;
+const mailKey = (uid: string) => "contact-mail:" + uid;
+const reauthKey = (uid: string) => "reauth:" + uid;
+const verifyKey = (uid: string) => "email-verify:" + uid;
+const accountOwner = (a: ReturnType<typeof needUser>) => { if (a.uid !== a.user.id) fail("فقط صاحب حساب می‌تواند ایمیل و موبایل را تغییر دهد یا تأیید کند.", 403); return a; };
+
+function contactValue(kind: Kind, raw: string) {
+  const v = kind === "email" ? raw.trim().toLowerCase() : toEnDigits(raw.trim());
+  if (kind === "email" ? !EMAIL_RE.test(v) : !PHONE_RE.test(v)) fail(kind === "email" ? "ایمیل معتبر نیست." : "شماره موبایل معتبر نیست.");
+  return v;
+}
+async function contactFree(ctx: Ctx, uid: string, kind: Kind, v: string) {
+  const [dup] = await ctx.db.select({ id: users.id }).from(users).where(and(ne(users.id, uid), kind === "email" ? eq(sql`lower(${users.email})`, v) : eq(users.phone, v))).limit(1);
+  if (dup) fail("این ایمیل یا موبایل متعلق به حساب دیگری است.");
+}
+const proofArg = z.object({ password: z.string().max(200).optional(), tfa: z.string().max(10).optional(), mailCode: z.string().max(10).optional() });
 
 export const accountRpc = {
   "account.passkeys": method(z.tuple([]), async (ctx) => {
@@ -68,13 +92,84 @@ export const accountRpc = {
     const patch: Partial<typeof users.$inferInsert> = {};
     if (p.name !== undefined) { if (p.name.trim().length < 2) fail("نام را وارد کنید."); patch.name = p.name.trim(); }
     if (p.company !== undefined) patch.company = p.company.trim();
-    if (p.email !== undefined) { const e = p.email.trim().toLowerCase(); if (!EMAIL_RE.test(e)) fail("ایمیل معتبر نیست."); patch.email = e; }
-    if (p.phone !== undefined) { const ph = toEnDigits(p.phone.trim()); if (!PHONE_RE.test(ph)) fail("شماره موبایل معتبر نیست."); patch.phone = ph; }
-    if (patch.email || patch.phone) {
-      const [dup] = await ctx.db.select({ id: users.id }).from(users).where(and(ne(users.id, a.uid), or(patch.email ? eq(sql`lower(${users.email})`, patch.email) : undefined, patch.phone ? eq(users.phone, patch.phone) : undefined))).limit(1);
-      if (dup) fail("این ایمیل یا موبایل متعلق به حساب دیگری است.");
+    if (p.email !== undefined || p.phone !== undefined) {
+      // sent unchanged is fine; a new one goes through account.contactStart
+      const [u] = await ctx.db.select({ email: users.email, phone: users.phone }).from(users).where(eq(users.id, a.uid));
+      if ((p.email !== undefined && p.email.trim().toLowerCase() !== u?.email.toLowerCase()) || (p.phone !== undefined && toEnDigits(p.phone.trim()) !== u?.phone))
+        fail("تغییر ایمیل یا موبایل به تأیید رمز و کد نیاز دارد؛ از دکمه «تغییر» کنار همان مورد استفاده کنید.");
     }
-    await ctx.db.update(users).set(patch).where(eq(users.id, a.uid));
+    if (Object.keys(patch).length) await ctx.db.update(users).set(patch).where(eq(users.id, a.uid));
+  }),
+
+  /** what changing the email or mobile will ask for */
+  "account.reauth": method(z.tuple([]), async (ctx) => {
+    const { user } = accountOwner(needUser(ctx));
+    return { password: !!user.passwordHash, twofa: !!user.twofaSecret };
+  }),
+  /** an account without a password (made with Google) proves its current mailbox instead */
+  "account.reauthCode": method(z.tuple([]), async (ctx) => {
+    const { user } = accountOwner(needUser(ctx));
+    await rateLimit(ctx.db, "otp:mail:" + user.email.toLowerCase(), 3, 600);
+    const code = await issueOtp(ctx.db, reauthKey(user.id), CONTACT_TTL_MS);
+    await sendEmail(user.email, "کد تأیید هویت گره", "کد تأیید: " + code + "\nاین کد برای تغییر ایمیل یا موبایل حساب شما درخواست شده و ۱۰ دقیقه معتبر است.\nاگر شما درخواست نداده‌اید، کد را به هیچ‌کس ندهید و از بخش امنیت، نشست‌های دیگر را ببندید.");
+  }),
+  /** step 1: who is asking (password, second factor), then a code to the new email or mobile */
+  "account.contactStart": method(z.tuple([contactKind, z.string().max(120), proofArg]), async (ctx, [kind, raw, proof]): Promise<{ retryIn: number; notice?: string }> => {
+    const a = accountOwner(needUser(ctx)), u = a.user, v = contactValue(kind, raw);
+    if (v === (kind === "email" ? u.email.toLowerCase() : u.phone)) fail(kind === "email" ? "این همان ایمیل فعلی شماست." : "این همان شماره فعلی شماست.");
+    await contactFree(ctx, u.id, kind, v);
+    await rateLimit(ctx.db, "pw:" + u.id, 5, 900);
+    if (u.passwordHash ? !(await verifyPassword(proof.password || "", u.passwordHash)) : false) fail(proof.password ? "رمز فعلی درست نیست." : "رمز فعلی را وارد کنید.");
+    if (!u.passwordHash && !proof.mailCode) fail("کدی را که به ایمیل فعلی شما فرستاده می‌شود وارد کنید.");
+    if (u.twofaSecret && !(proof.tfa && ((await verifyTotp(u.twofaSecret, toEnDigits(proof.tfa))) || (await redeemRecoveryCode(ctx.db, u.id, proof.tfa))))) fail(proof.tfa ? "کد ورود دومرحله‌ای درست نیست." : "کد ورود دومرحله‌ای را هم وارد کنید.");
+    if (!u.passwordHash) await checkOtp(ctx.db, reauthKey(u.id), toEnDigits(proof.mailCode!));
+    await clearRateLimit(ctx.db, "pw:" + u.id);
+    await rateLimit(ctx.db, "otp:ip:" + ctx.ip, 10, 3600);
+    await rateLimit(ctx.db, (kind === "email" ? "otp:mail:" : "otp:phone:") + v, 3, 600);
+    // the proof above counts for this value and this session only
+    const row = { phone: ticketKey(u.id, kind), codeHash: sha256(a.sessionId + ":" + v), attempts: 0, expiresAt: new Date(Date.now() + CONTACT_TTL_MS) };
+    await ctx.db.insert(otpCodes).values(row).onConflictDoUpdate({ target: otpCodes.phone, set: row });
+    if (kind === "phone") return sendPhoneCode(ctx.db, v);
+    const code = await issueOtp(ctx.db, mailKey(u.id), CONTACT_TTL_MS);
+    await sendEmail(v, "تأیید ایمیل جدید در گره", "کد تأیید: " + code + "\nبا وارد کردن این کد، این نشانی ایمیلِ یک حساب گره می‌شود. کد ۱۰ دقیقه معتبر است.\nاگر شما درخواست نداده‌اید، این پیام را نادیده بگیرید.");
+    return { retryIn: 60 };
+  }),
+  /** step 2: the code from the new destination; the old one is told */
+  "account.contactFinish": method(z.tuple([contactKind, z.string().max(120), z.string().max(10)]), async (ctx, [kind, raw, code]) => {
+    const a = accountOwner(needUser(ctx)), u = a.user, v = contactValue(kind, raw), key = ticketKey(u.id, kind);
+    await rateLimit(ctx.db, "otpv:ip:" + ctx.ip, 30, 600);
+    const [ticket] = await ctx.db.select().from(otpCodes).where(eq(otpCodes.phone, key));
+    if (!ticket || ticket.expiresAt < new Date() || ticket.codeHash !== sha256(a.sessionId + ":" + v)) fail("زمان این درخواست تمام شده است؛ دوباره شروع کنید.");
+    await contactFree(ctx, u.id, kind, v);
+    if (kind === "email") await checkOtp(ctx.db, mailKey(u.id), toEnDigits(code)); else await confirmPhoneCode(ctx.db, v, code);
+    await ctx.db.delete(otpCodes).where(eq(otpCodes.phone, key));
+    await ctx.db.update(users).set(kind === "email" ? { email: v, emailVerifiedAt: new Date() } : { phone: v }).where(eq(users.id, u.id));
+    await logActivity(ctx.db, u.id, "shield-check", kind === "email" ? "تغییر ایمیل حساب" : "تغییر موبایل حساب", ctx.ip);
+    if (kind === "phone") await markPhoneVerified(ctx.db, u.id, v, ctx.ip);
+    const text = (kind === "email" ? "ایمیل" : "شماره موبایل") + " حساب گره شما تغییر کرد. اگر این کار شما نبوده، همین حالا با پشتیبانی گره تماس بگیرید.";
+    const told = await Promise.allSettled([sendEmail(u.email, "تغییر " + (kind === "email" ? "ایمیل" : "موبایل") + " حساب گره", text), ...(u.phone ? [sendSms(u.phone, text)] : [])]);
+    for (const r of told) if (r.status === "rejected") console.error("[account] contact change notice", r.reason);
+  }),
+
+  /** proves the account's own email: the mailed code and the password together. The code alone would let the real owner
+      of the mailbox approve an account, and a password, that somebody else made with their address */
+  "account.emailCode": method(z.tuple([]), async (ctx) => {
+    const { user } = accountOwner(needUser(ctx));
+    if (user.emailVerifiedAt) fail("این ایمیل قبلاً تأیید شده است.");
+    await rateLimit(ctx.db, "otp:mail:" + user.email.toLowerCase(), 3, 600);
+    const code = await issueOtp(ctx.db, verifyKey(user.id), CONTACT_TTL_MS);
+    await sendEmail(user.email, "تأیید ایمیل گره", "کد تأیید: " + code + "\nاین کد ۱۰ دقیقه معتبر است. آن را همراه رمز حساب در تنظیمات حساب وارد کنید.\nاگر شما در گره حساب نساخته‌اید، این پیام را نادیده بگیرید و کد را به کسی ندهید.");
+  }),
+  "account.emailVerify": method(z.tuple([z.string().max(10), z.string().max(200)]), async (ctx, [code, password]) => {
+    const { user } = accountOwner(needUser(ctx));
+    if (user.passwordHash) {
+      await rateLimit(ctx.db, "pw:" + user.id, 5, 900);
+      if (!(await verifyPassword(password, user.passwordHash))) fail("رمز فعلی درست نیست.");
+      await clearRateLimit(ctx.db, "pw:" + user.id);
+    }
+    await checkOtp(ctx.db, verifyKey(user.id), toEnDigits(code));
+    await ctx.db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, user.id));
+    await logActivity(ctx.db, user.id, "mail", "تأیید ایمیل حساب", ctx.ip);
   }),
 
   "account.changePassword": method(z.tuple([z.string().max(200), z.string().max(200)]), async (ctx, [cur, next]) => {

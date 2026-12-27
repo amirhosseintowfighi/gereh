@@ -21,6 +21,13 @@ async function verifyPhone() {
 }
 const balance = async (id: string) => Number((await (await db()).select().from(users).where(eq(users.id, id)))[0].balance);
 
+/** the settings page's way to change the mobile: password, then the code sent to the new number */
+async function changePhone(phone: string) {
+  outbox.length = 0;
+  await call("account.contactStart", "phone", phone, { password: "Newbie1234!" });
+  await call("account.contactFinish", "phone", phone, lastCode());
+}
+
 describe("new-customer onboarding", () => {
   beforeEach(async () => {
     await fresh();
@@ -48,10 +55,8 @@ describe("new-customer onboarding", () => {
     expect(o.welcomeGranted).toBe(true);
     expect(await fails("account.phoneCode")).toContain("قبلاً تأیید");
 
-    // a new number is unverified again, but proving it does not pay a second time
-    await call("account.updateProfile", { phone: "09351110003" });
-    expect(step(await call<Ob>("account.onboarding"), "phone")).toBe(false);
-    expect(await verifyPhone()).toEqual({ credit: 0 });
+    // a new number is proven while changing it, and that does not pay a second time
+    await changePhone("09351110003");
     expect(step(await call<Ob>("account.onboarding"), "phone")).toBe(true);
     expect(await balance(u.id)).toBe(Number(u.balance) + 50_000);
     const gifts = await (await db()).select().from(transactions).where(and(eq(transactions.userId, u.id), eq(transactions.type, "topup")));
@@ -61,10 +66,10 @@ describe("new-customer onboarding", () => {
   it("a mobile number earns the gift only once, even on another account", async () => {
     await signUp("new4@example.com", "09351110004");
     expect((await verifyPhone()).credit).toBe(50_000);
-    await call("account.updateProfile", { phone: "09351110005" });
+    await changePhone("09351110005");
     const b = await signUp("new6@example.com", "09351110006");
-    await call("account.updateProfile", { phone: "09351110004" });
-    expect(await verifyPhone()).toEqual({ credit: 0 });
+    await changePhone("09351110004");
+    expect(await fails("account.phoneCode")).toContain("قبلاً تأیید"); // proven by the change itself, without the gift
     expect(await balance(b.id)).toBe(Number(b.balance));
   });
 

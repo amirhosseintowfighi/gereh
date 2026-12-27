@@ -83,7 +83,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   const tlds: Tld[] = tldRows.map((x) => ({ tld: x.tld, reg: x.reg, renew: x.renew, transfer: x.transfer, cat: x.cat, hot: x.hot, promo: x.promo }));
   const empty: ClientDB = {
     users: [], servers: [], hosting: [], domains: [], invoices: [], transactions: [], tickets: [], sshKeys: [], apiTokens: [], sessions: [],
-    notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
+    notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, emailVerified: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
     settings: { ...settings, smsKeySet: false }, plans, tlds, virt: {}, virtLog: [], planMap: [], undelivered: 0, osTemplates: [], isos: [], affiliate: { code: "", referred: 0, earned: 0 }, incidents: [], chats: [], posts: [], devopsLeads: [], devopsProjects: [], paasApps: [], paasDbs: [], paasPlans: [], paasDriver: "", inquiry: EMPTY_INQUIRY, ai: EMPTY_AI, geo: EMPTY_GEO, storage: EMPTY_STORAGE, team: { members: [], invites: [], memberships: [] },
   };
   if (!auth) return { session: null, db: empty };
@@ -196,6 +196,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
     })),
     bots: await botFlags(db),
     twofa: owner && !!me?.twofaSecret,
+    emailVerified: !!me?.emailVerifiedAt,
     notifications: notifs.map((n) => ({ id: n.id, icon: n.icon, text: n.text, read: n.read, at: ago(n.createdAt) })),
     activity: acts.map((a) => ({ id: a.id, icon: a.icon, text: a.text, ip: a.ip, at: faDateTime(a.createdAt) })),
     announcements: anns.map((a) => ({ id: a.id, title: a.title, body: a.body, level: a.level, at: faDate(a.createdAt) })),

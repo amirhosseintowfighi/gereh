@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     if (r.user.status === "suspended") throw new AppError("حساب شما معلق است؛ با پشتیبانی تماس بگیرید.", 403);
     if (r.linked) await logActivity(ctx.db, r.user.id, "link", "اتصال حساب گوگل", ctx.ip);
     // connecting from account settings: the person is already signed in
-    if (ctx.auth && ctx.auth.user.id === r.user.id && r.linked && !r.created) return back(r.next ?? "/panel/account", { google: "linked" });
+    if (ctx.auth && ctx.auth.user.id === r.user.id && r.linked && !r.created && !("reset" in r)) return back(r.next ?? "/panel/account", { google: "linked" });
     if (r.user.twofaSecret) {
       await holdForTwofa(ctx.db, r.user.id, r.next);
       return back("/auth", { step: "google-2fa", ...(r.next ? { next: r.next } : {}) });

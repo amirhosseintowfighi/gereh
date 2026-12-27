@@ -2,6 +2,7 @@
 import { AdvisorWidget } from "./advisor";
 import { MonitorWidget } from "./monitor";
 import { OnboardingCard } from "./onboarding";
+import { ContactFields } from "./contact";
 import { NotifMatrix, SecurityExtras, TeamExtras } from "./billing-extras";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -533,11 +534,11 @@ function AccountView() {
   const { notify } = useApp();
   const me = byId(db.users, myId)!;
   const [tab, setTab] = useState("profile");
-  const [p, setP] = useState({ name: me.name, email: me.email, phone: me.phone, company: me.company });
+  const [p, setP] = useState({ name: me.name, company: me.company });
   const [pw, setPw] = useState({ cur: "", next: "", rep: "" });
   const [twofaM, setTwofaM] = useState(false);
   const [twofaOff, setTwofaOff] = useState(false);
-  const kycSteps: [string, boolean][] = [["تأیید شماره موبایل", true], ["تأیید ایمیل", true], ["بارگذاری تصویر کارت ملی", me.kyc !== "none"], ["تأیید نهایی توسط کارشناس", me.kyc === "verified"]];
+  const kycSteps: [string, boolean][] = [["تأیید شماره موبایل", true], ["تأیید ایمیل", db.emailVerified], ["بارگذاری تصویر کارت ملی", me.kyc !== "none"], ["تأیید نهایی توسط کارشناس", me.kyc === "verified"]];
   return (
     <div>
       <PageTitle title="تنظیمات حساب" />
@@ -549,10 +550,9 @@ function AccountView() {
             <div className="grid sm:grid-cols-2 gap-4 max-w-3xl">
               <Field label="نام و نام خانوادگی"><input autoComplete="name" value={p.name} onChange={(e) => setP((s) => ({ ...s, name: e.target.value }))} className={INPUT} /></Field>
               <Field label="نام شرکت (اختیاری)"><input autoComplete="organization" value={p.company} onChange={(e) => setP((s) => ({ ...s, company: e.target.value }))} className={INPUT} /></Field>
-              <Field label="ایمیل"><input type="email" autoComplete="email" value={p.email} onChange={(e) => setP((s) => ({ ...s, email: e.target.value }))} dir="ltr" className={INPUT + " text-start"} /></Field>
-              <Field label="موبایل" hint="تغییر موبایل نیاز به تأیید پیامکی دارد."><input type="tel" autoComplete="tel" value={p.phone} onChange={(e) => setP((s) => ({ ...s, phone: e.target.value }))} dir="ltr" className={INPUT + " text-start tabular"} /></Field>
             </div>
-            <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { await api.account.updateProfile({ ...p, name: p.name.trim(), email: p.email.trim(), phone: toEnDigits(p.phone.trim()), company: p.company.trim() }); notify("پروفایل ذخیره شد"); }}>ذخیره تغییرات</AsyncButton></div>
+            <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { await api.account.updateProfile({ name: p.name.trim(), company: p.company.trim() }); notify("پروفایل ذخیره شد"); }}>ذخیره تغییرات</AsyncButton></div>
+            <ContactFields email={me.email} phone={me.phone} verified={db.emailVerified} />
           </Card>
         )}
         {tab === "security" && (

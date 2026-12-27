@@ -200,6 +200,8 @@ export type ClientDB = {
   /** which bots the platform has configured */
   bots: { telegram: boolean; bale: boolean };
   twofa: boolean;
+  /** the account's email was proven by its owner (account.emailVerify) */
+  emailVerified: boolean;
   inbox: { id: string; at: string; name: string; email: string; dept: string; subject: string; message: string }[];
   notifications: { id: string; icon: string; text: string; at: string; read: boolean }[];
   activity: { id: string; icon: string; text: string; at: string; ip: string }[];
