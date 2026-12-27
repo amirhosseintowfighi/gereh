@@ -510,7 +510,8 @@ function CodeView({ v, onSaved, locked }: { v: BuilderProjectView; onSaved: () =
 function DeployModal({ open, v, onClose, onDone }: { open: boolean; v: BuilderProjectView; onClose: () => void; onDone: () => unknown }) {
   const { notify } = useApp();
   const db = useDB(), myId = useMyId();
-  const balance = db.users.find((u) => u.id === myId)?.balance;
+  const me = db.users.find((u) => u.id === myId);
+  const balance = me?.balanceHidden ? undefined : me?.balance;
   const p = v.plan;
   const go = async () => {
     const r = await api.builder.deploy(v.id);

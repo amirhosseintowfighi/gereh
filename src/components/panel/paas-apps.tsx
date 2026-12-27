@@ -195,7 +195,7 @@ export function NewApp() {
               <div className="flex justify-between"><dt className="text-white/55">نمونه</dt><dd>{fa(f.instances)}</dd></div>
             </dl>
             <div className="mt-4 pt-4 border-t border-white/[0.08]"><Cost monthly={monthly} /></div>
-            {me && <p className="text-[11px] text-white/50 mt-3">موجودی کیف پول: {toman(me.balance)}</p>}
+            {me && !me.balanceHidden && <p className="text-[11px] text-white/50 mt-3">موجودی کیف پول: {toman(me.balance)}</p>}
             {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
             <button type="button" disabled={!ready || busy} onClick={create} className={BTN_P + BTN_LG + " w-full mt-4"}>{busy ? <Icon name="loader-circle" size={16} className="animate-spin" /> : <Icon name="rocket" size={16} />}ساخت و استقرار</button>
           </Card>

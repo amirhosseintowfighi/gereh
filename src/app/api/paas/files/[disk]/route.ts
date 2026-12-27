@@ -1,8 +1,9 @@
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { fileName, MAX_FILE_UPLOAD, nameError } from "@/lib/paas-tools";
+import { needMember } from "@/server/account-extras";
 import { rateLimit } from "@/server/auth";
-import { context, teamAllows } from "@/server/ctx";
+import { context } from "@/server/ctx";
 import { errorResponse, sameOrigin } from "@/server/http";
 import { appSpec } from "@/server/paas/service";
 import { paasTools } from "@/server/paas/tools";
@@ -13,7 +14,7 @@ export const maxDuration = 3600;
 
 async function open(req: Request, diskId: string, method: string) {
   const ctx = await context();
-  if (!teamAllows(ctx.auth?.teamRole, method)) fail("نقش شما در این حساب اجازه این کار را ندارد.", 403);
+  await needMember(ctx, method);
   const o = await ownDisk(ctx, diskId);
   if (!o.app.liveDeployment || o.app.status !== "running") fail("اپ باید روشن و در حال اجرا باشد.");
   return { ctx, ...o, path: rel(new URL(req.url).searchParams.get("path") || "", false) };

@@ -9,7 +9,7 @@ export type Role = "user" | "admin";
 /** fine-grained staff permissions; "owner" implies all */
 export type StaffRole = "owner" | "ops" | "support" | "finance" | "sales" | "viewer";
 
-export type User = { id: string; name: string; email: string; phone: string; company: string; balance: number; status: Status; kyc: Status; joined: string; services: number; role: Role; referralCode: string; autoPay: boolean };
+export type User = { id: string; name: string; email: string; phone: string; company: string; balance: number; /** a team member whose role does not include billing: balance is 0, not the real one */ balanceHidden?: true; status: Status; kyc: Status; joined: string; services: number; role: Role; referralCode: string; autoPay: boolean };
 export type Official = { name: string; nationalId: string; economicCode: string; address: string; postalCode: string };
 export type FwRule = { id: string; proto: string; port: string; source: string; action: "allow" | "deny"; note: string };
 export type Task = { id: string; action: string; status: "done" | "running" | "failed"; at: string; progress: number };

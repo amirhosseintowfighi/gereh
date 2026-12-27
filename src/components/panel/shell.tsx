@@ -170,7 +170,7 @@ function PanelShell({ kind, children }: { kind: "user" | "admin"; children: Reac
           </Link>
         </Fragment>))}
       </nav>
-      {kind === "user" && (
+      {kind === "user" && !user.balanceHidden && (
         <div className="mx-3 mb-3 rounded-2xl p-4 bg-white/[0.04] border border-white/[0.08]">
           <div className="text-[11px] text-white/55">موجودی کیف پول</div>
           <div className="font-black mt-1 tabular">{toman(user.balance)}</div>

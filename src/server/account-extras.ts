@@ -5,10 +5,11 @@ import { createPrivateKey, randomInt, sign } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { levelAllows, methodLevel, TEAM_SERVICES, type PermLevel } from "@/lib/vps-billing";
 import type { Auth } from "./auth";
+import { teamAllows } from "./ctx";
 import type { DB, Tx } from "./db/client";
 import { pushSubscriptions, recoveryCodes, teamMemberRoles, teamMembers, teamRoles } from "./db/schema";
 import { outbox } from "./messaging";
-import { sha256 } from "./util";
+import { AppError, sha256 } from "./util";
 
 /* ---------- recovery codes ---------- */
 const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -72,15 +73,28 @@ export async function memberPerms(db: DB, ownerId: string, memberId: string): Pr
     .where(and(eq(teamMembers.ownerId, ownerId), eq(teamMembers.memberId, memberId)));
   return r?.perms ?? null;
 }
+/** the account's SSH keys are installed on its servers: a custom role changes them only when it manages servers */
+const COUNTS_AS: Record<string, string> = { "account.addKey": "servers.addKey", "account.removeKey": "servers.removeKey" };
+const customMay = (perms: Record<string, PermLevel> | null, raw: string) => {
+  const method = COUNTS_AS[raw] ?? raw, group = method.split(".")[0];
+  return !perms || !(group in TEAM_SERVICES) || levelAllows(perms[group], methodLevel(method));
+};
 /** a member with a custom role may call a service method only at or below the role's level for that service
     (the fixed base role is checked first by teamAllows) */
 export async function customAllows(db: DB, auth: Auth | null, method: string) {
-  if (!auth?.teamRole) return true;
-  const group = method.split(".")[0];
-  if (!(group in TEAM_SERVICES)) return true;
+  return !auth?.teamRole || customMay(await memberPerms(db, auth.uid, auth.user.id), method);
+}
+
+/** the one rule for team members: may this session call `method`? The fixed role, then the custom one. RPC, the REST
+    routes and /api/state all ask here. Owners (and staff, whose own checks apply) get true. */
+export async function memberAccess(db: DB, auth: Auth | null): Promise<(method: string) => boolean> {
+  if (!auth?.teamRole) return () => true;
   const perms = await memberPerms(db, auth.uid, auth.user.id);
-  if (!perms) return true;
-  return levelAllows(perms[group], methodLevel(method));
+  return (m) => teamAllows(auth.teamRole, m) && customMay(perms, m);
+}
+/** refuses the request (403) unless the member's role allows `method` */
+export async function needMember(ctx: { db: DB; auth: Auth | null }, method: string) {
+  if (!(await memberAccess(ctx.db, ctx.auth))(method)) throw new AppError("نقش شما در این حساب اجازه این کار را ندارد.", 403);
 }
 /** the fixed role that carries a custom role: billing-only, technical-only or both */
 export function baseRole(perms: Record<string, PermLevel>): "admin" | "tech" | "billing" {

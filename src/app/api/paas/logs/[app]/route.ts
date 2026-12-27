@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
 import { LOG_LEVELS, MAX_LOG_EXPORT, type LogLevel } from "@/lib/paas-tools";
-import { context, teamAllows } from "@/server/ctx";
+import { needMember } from "@/server/account-extras";
+import { context } from "@/server/ctx";
 import { errorResponse } from "@/server/http";
 import { searchLogs } from "@/server/paas/observe";
 import { appSpec } from "@/server/paas/service";
@@ -18,7 +18,7 @@ export async function GET(req: Request, { params }: RouteContext<"/api/paas/logs
   try {
     const { app: appId } = await params;
     const ctx = await context();
-    if (!teamAllows(ctx.auth?.teamRole, "paas.logSearch")) return NextResponse.json({ error: "نقش شما در این حساب اجازه این کار را ندارد." }, { status: 403 });
+    await needMember(ctx, "paas.logSearch");
     const { app } = await ownApp(ctx, appId);
     const q = new URL(req.url).searchParams;
     if (q.get("tail")) {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { customAllows } from "@/server/account-extras";
-import { context, teamAllows } from "@/server/ctx";
+import { needMember } from "@/server/account-extras";
+import { context } from "@/server/ctx";
 import { errorResponse, noStore, sameOrigin } from "@/server/http";
 import { withErrorRef } from "@/server/ai/explain";
 import { registry } from "@/server/rpc";
@@ -16,7 +16,7 @@ export async function POST(req: Request, { params }: RouteContext<"/api/rpc/[met
     const args = m.args.parse(body.args ?? []);
     const ctx = await context();
     uid = ctx.auth?.uid ?? "";
-    if (!teamAllows(ctx.auth?.teamRole, method) || !(await customAllows(ctx.db, ctx.auth, method))) return NextResponse.json({ error: "نقش شما در این حساب اجازه این کار را ندارد." }, { status: 403 });
+    await needMember(ctx, method);
     const result = await m.run(ctx, args);
     return NextResponse.json({ result: result ?? null }, { headers: noStore });
   } catch (e) {

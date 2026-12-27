@@ -39,7 +39,7 @@ export function UserInquiry() {
           </div>
           <div className="sm:text-end">
             <p className="text-xs text-white/75">موجودی قابل استفاده</p>
-            <p className="text-2xl sm:text-3xl font-black tabular mt-1">{fa(me?.balance ?? 0)} <span className="text-sm font-normal">تومان</span></p>
+            <p className="text-2xl sm:text-3xl font-black tabular mt-1">{me?.balanceHidden ? "—" : fa(me?.balance ?? 0)} <span className="text-sm font-normal">تومان</span></p>
             <p className="text-[11px] text-white/70 mt-1">مصرف امروز: {toman(q.stats.todaySpend)} · {fa(q.stats.todayCount)} درخواست</p>
           </div>
         </div>

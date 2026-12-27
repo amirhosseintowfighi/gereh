@@ -25,6 +25,9 @@ export function fingerprint(pub: string) {
 }
 const TOKEN_TTL: Record<string, number | null> = { "۳۰ روز": 30, "۹۰ روز": 90, "یک سال": 365, "بدون انقضا": null };
 
+/** an API token acts as the whole account, with no role and no link to who made it, and outlives a team membership or
+    a staff session: only the owner makes and revokes them */
+const tokenOwner = (a: ReturnType<typeof needUser>) => { if (a.uid !== a.user.id) fail("فقط صاحب حساب می‌تواند توکن API بسازد یا باطل کند.", 403); return a; };
 /** the passkey belongs to the person signed in, never to an account they act for */
 const ownSelf = (a: ReturnType<typeof needUser>) => { if (a.uid !== a.user.id) fail("هنگام کار در حساب دیگری نمی‌توان کلید عبور را تغییر داد.", 403); return a.user; };
 
@@ -132,7 +135,7 @@ export const accountRpc = {
 
   /** the plain token is returned once; only its SHA-256 is stored */
   "account.createToken": method(z.tuple([z.object({ name: z.string().max(41), scope: z.enum(["read", "read-write"]), expires: z.string().max(20) })]), async (ctx, [t]) => {
-    const a = needUser(ctx);
+    const a = tokenOwner(needUser(ctx));
     const name = t.name.trim();
     if (!/^[a-z0-9][a-z0-9-_.]{1,40}$/i.test(name)) fail("نام توکن فقط حروف انگلیسی، عدد و خط تیره.");
     if (!(t.expires in TOKEN_TTL)) fail("مدت اعتبار نامعتبر است.");
@@ -143,7 +146,7 @@ export const accountRpc = {
     return secret;
   }),
   "account.revokeToken": method(z.tuple([z.string().max(40)]), async (ctx, [id]) => {
-    const a = needUser(ctx);
+    const a = tokenOwner(needUser(ctx));
     await ctx.db.delete(apiTokens).where(and(eq(apiTokens.id, id), eq(apiTokens.userId, a.uid)));
   }),
 

@@ -10,7 +10,7 @@ import { locLabel } from "@/lib/catalog";
 import { BTN_G, BTN_MD, BTN_P, BTN_SM, INPUT, TEXTAREA } from "@/lib/cls";
 import { fa, nowFa, toEnDigits, toman } from "@/lib/format";
 import { SITE_URL } from "@/lib/seo";
-import { api, byId, gatewayName, invGross, invTotal, useDB, useMyId, type Invoice, type Server, type Ticket } from "@/lib/store";
+import { api, byId, gatewayName, invGross, invTotal, useDB, useMyId, type Invoice, type Server, type Ticket, useSession } from "@/lib/store";
 import { newSecret, otpauthUrl } from "@/lib/totp";
 import { useApp } from "../app-context";
 import { Wordmark } from "../brand";
@@ -57,7 +57,7 @@ export function UserDashboard() {
       <OnboardingCard />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <StatCard icon="server" label="سرویس‌های فعال" value={services} sub={fa(servers.filter((s) => s.status === "running").length) + " سرور روشن"} href="/panel/servers" />
-        <StatCard icon="wallet" label="موجودی کیف پول" value={me.balance} suffix="تومان" href="/panel/billing?tab=wallet" />
+        {!me.balanceHidden && <StatCard icon="wallet" label="موجودی کیف پول" value={me.balance} suffix="تومان" href="/panel/billing?tab=wallet" />}
         <StatCard icon="receipt" label="صورتحساب پرداخت‌نشده" value={unpaid.length} sub={unpaid.length ? toman(unpaid.reduce((s, i) => s + invGross(i, db.settings.tax), 0)) : "همه پرداخت شده"} tone={unpaid.length ? "down" : ""} href="/panel/billing" />
         <StatCard icon="message-circle" label="تیکت‌های باز" value={openT.length} href="/panel/tickets" />
       </div>
@@ -423,6 +423,7 @@ export function UserTickets({ id }: { id?: string }) {
 /* ================= SSH & API ================= */
 export function UserKeys() {
   const db = useDB();
+  const member = !!useSession()?.teamRole; // tokens are the owner's
   const { notify, confirm } = useApp();
   const [keyM, setKeyM] = useState(false);
   const [tokM, setTokM] = useState(false);
@@ -441,8 +442,8 @@ export function UserKeys() {
             </div>
           ))}
         </Card>
-        <Card title="توکن‌های API" icon="code-xml" pad="p-3 sm:p-4" action={<button type="button" onClick={() => { setSecret(""); setTk({ name: "", scope: "read", expires: "۹۰ روز" }); setTokM(true); }} className={BTN_P + BTN_SM}><Icon name="plus" size={14} /> توکن جدید</button>}>
-          {db.apiTokens.length === 0 ? <Empty icon="code-xml" title="توکنی ندارید" /> : db.apiTokens.map((x) => (
+        <Card title="توکن‌های API" icon="code-xml" pad="p-3 sm:p-4" action={!member && <button type="button" onClick={() => { setSecret(""); setTk({ name: "", scope: "read", expires: "۹۰ روز" }); setTokM(true); }} className={BTN_P + BTN_SM}><Icon name="plus" size={14} /> توکن جدید</button>}>
+          {member ? <Empty icon="code-xml" title="توکن‌های API با صاحب حساب است" text="توکن به کل حساب دسترسی دارد؛ برای ساخت یا ابطال آن از صاحب حساب بخواهید." /> : db.apiTokens.length === 0 ? <Empty icon="code-xml" title="توکنی ندارید" /> : db.apiTokens.map((x) => (
             <div key={x.id} className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-white/[0.03]">
               <div><div className="text-sm font-bold ltr text-end">{x.name}</div><div className="text-[11px] text-white/55 mt-1 flex gap-3"><Badge tone={x.scope === "read" ? "gray" : "amber"}>{x.scope === "read" ? "فقط خواندن" : "خواندن و نوشتن"}</Badge><span>آخرین استفاده: {x.lastUsed}</span></div></div>
               <AsyncButton className="text-xs text-rose-300 hover:text-rose-200 px-2" danger confirmText="توکن باطل شود؟ برنامه‌هایی که از آن استفاده می‌کنند قطع می‌شوند." onClick={async () => { await api.account.revokeToken(x.id); notify("توکن باطل شد"); }}>ابطال</AsyncButton>

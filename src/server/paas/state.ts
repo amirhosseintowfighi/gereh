@@ -11,11 +11,11 @@ import { open } from "../secrets";
 import { dbaasState } from "./dbaas-service";
 import { previewHost } from "./service";
 
-export async function paasState(db: DB, opts: { uid: string; admin: boolean; domain: string; siteUrl: string }): Promise<Pick<ClientDB, "paasApps" | "paasDbs" | "paasPlans">> {
+export async function paasState(db: DB, opts: { uid: string; /** a team member may read the apps / the databases / the deploy hook */ apps: boolean; dbs: boolean; hook: boolean; admin: boolean; domain: string; siteUrl: string }): Promise<Pick<ClientDB, "paasApps" | "paasDbs" | "paasPlans">> {
   const plans = await db.select().from(paasPlans).orderBy(asc(paasPlans.position));
   const planMap = new Map(plans.map((p) => [p.id, p]));
-  const apps = await (opts.admin ? db.select().from(paasApps).orderBy(desc(paasApps.createdAt)).limit(500) : db.select().from(paasApps).where(eq(paasApps.userId, opts.uid)).orderBy(desc(paasApps.createdAt)));
-  const dbs = await (opts.admin ? db.select().from(paasDbs).orderBy(desc(paasDbs.createdAt)).limit(500) : db.select().from(paasDbs).where(eq(paasDbs.userId, opts.uid)).orderBy(desc(paasDbs.createdAt)));
+  const apps = await (opts.admin ? db.select().from(paasApps).orderBy(desc(paasApps.createdAt)).limit(500) : db.select().from(paasApps).where(eq(paasApps.userId, opts.apps ? opts.uid : "")).orderBy(desc(paasApps.createdAt)));
+  const dbs = await (opts.admin ? db.select().from(paasDbs).orderBy(desc(paasDbs.createdAt)).limit(500) : db.select().from(paasDbs).where(eq(paasDbs.userId, opts.dbs ? opts.uid : "")).orderBy(desc(paasDbs.createdAt)));
   const appIds = apps.map((a) => a.id), dbIds = dbs.map((d) => d.id);
   const since = new Date(Date.now() - 4 * 3600_000);
   const [deps, domains, env, links, backups, metrics, procs, crons, jobs] = await Promise.all([
@@ -42,7 +42,7 @@ export async function paasState(db: DB, opts: { uid: string; admin: boolean; dom
         id: a.id, userId: a.userId, name: a.name, stack: a.stack, source: a.source, gitUrl: a.gitUrl, gitBranch: a.gitBranch, image: a.image, rootDir: a.rootDir,
         buildCommand: a.buildCommand, startCommand: a.startCommand, port: a.port, healthPath: a.healthPath, planId: a.planId, instances: a.instances, autoscale: a.autoscale,
         maxInstances: a.maxInstances, autoscaleCpu: a.autoscaleCpu, diskGb: a.diskGb, diskMount: a.diskMount, status: a.status, url: "https://" + a.name + "." + opts.domain,
-        hookUrl: opts.admin ? "" : opts.siteUrl + "/api/paas/hook/" + a.id + "?token=" + a.hookToken, autoDeploy: a.autoDeploy, cdn: a.cdn, liveDeployment: a.liveDeployment, at: faDateTime(a.createdAt),
+        hookUrl: opts.admin || !opts.hook ? "" : opts.siteUrl + "/api/paas/hook/" + a.id + "?token=" + a.hookToken, autoDeploy: a.autoDeploy, cdn: a.cdn, liveDeployment: a.liveDeployment, at: faDateTime(a.createdAt),
         hourly: pl ? (a.status === "stopped" ? (a.diskGb ? hourlyOf(a.diskGb * 3000) : 0) : hourlyOf(appMonthly(pl, a.instances + a.workerInstances + (a.previewDeployment ? 1 : 0), a.diskGb))) : 0,
         deployments: deps.filter((d) => d.appId === a.id).slice(0, 25).map((d) => ({ id: d.id, status: d.status, trigger: d.trigger, ref: d.ref, message: d.message, at: faDateTime(d.createdAt), seconds: d.startedAt && d.finishedAt ? Math.round((d.finishedAt.getTime() - d.startedAt.getTime()) / 1000) : null, image: !!d.image, target: d.target, branch: d.branch, scanStatus: d.scanStatus, scanCritical: d.scanCritical, scanHigh: d.scanHigh })),
         product: a.product, wpPlan: a.wpPlan, builder: built.get(a.id) ?? null, previews: a.previews, previewDeployment: a.previewDeployment, previewUrl: "https://" + previewHost(a.name, opts.domain),

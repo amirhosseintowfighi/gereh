@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { needMember } from "@/server/account-extras";
 import { chatSend, MAX_ATTACH } from "@/server/ai/chat";
 import { isAiError } from "@/server/ai/endpoints";
-import { context, needUser, teamAllows } from "@/server/ctx";
+import { context, needUser } from "@/server/ctx";
 import { errorResponse, sameOrigin } from "@/server/http";
 
 /* panel web chat: one streamed answer per POST (see src/server/ai/chat.ts) */
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
   try {
     const ctx = await context();
     const a = needUser(ctx);
-    if (!teamAllows(a.teamRole, "ai.chatSend")) return NextResponse.json({ error: "نقش شما در این حساب اجازه این کار را ندارد." }, { status: 403 });
+    await needMember(ctx, "ai.chatSend");
     const b = Body.parse(await req.json().catch(() => ({})));
     const r = await chatSend(ctx.db, a.uid, b.chatId, b.content, b.attachments, a.user.id);
     if (isAiError(r)) return NextResponse.json({ error: r.message, code: r.code }, { status: r.http });

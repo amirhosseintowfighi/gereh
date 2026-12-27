@@ -4,6 +4,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { NextResponse } from "next/server";
 import { MAX_IMPORT } from "@/lib/dbaas";
+import { needMember } from "@/server/account-extras";
 import { rateLimit } from "@/server/auth";
 import { context, needUser } from "@/server/ctx";
 import { errorResponse, sameOrigin } from "@/server/http";
@@ -21,6 +22,7 @@ export async function PUT(req: Request) {
     if (!sameOrigin(req)) return NextResponse.json({ error: "درخواست نامعتبر است." }, { status: 403 });
     const ctx = await context();
     const uid = needUser(ctx).uid;
+    await needMember(ctx, "dbaas.importDump");
     await rateLimit(ctx.db, "dbaas-upload:" + uid, 10, 3600);
     if (Number(req.headers.get("content-length") || 0) > MAX_IMPORT) fail("حجم فایل باید کمتر از ۲ گیگابایت باشد.", 413);
     if (!req.body) fail("فایل را انتخاب کنید.");
