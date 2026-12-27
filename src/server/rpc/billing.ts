@@ -1,7 +1,7 @@
 import "server-only";
 import { orderCampaign } from "../campaigns";
 import { alertStaff } from "../bots/staff";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { priceSku, type CatalogView, type Plan, type Sku } from "@/lib/catalog";
 import { couponDiscount, invGross } from "@/lib/money";
@@ -159,6 +159,7 @@ export async function completePayment(db: DB, gatewayId: string, authority: stri
   if (p.status === "failed") return { ok: false, invoiceId: p.invoiceId, message: "این تراکنش ناموفق بوده است." };
   const v = await gw.verify(p.authority, p.amount, params);
   // not decided yet: the payment stays open and pay.sweep asks the gateway again
+  if (!v.ok && v.pending && v.unanswered && !p.returnedAt) await db.update(payments).set({ returnedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
   if (!v.ok && v.pending) return { ok: false, invoiceId: p.invoiceId, message: v.reason, pending: true, unanswered: v.unanswered };
   if (!v.ok) {
     await db.update(payments).set({ status: "failed", verifiedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
@@ -207,15 +208,19 @@ export async function completePayment(db: DB, gatewayId: string, authority: stri
   return { ok: true, invoiceId: p.invoiceId, message: "پرداخت با موفقیت انجام شد. کد پیگیری: " + v.refId };
 }
 
-/** every 5 minutes: payments a gateway left undecided (iSunnyMoney) are asked again, so none is left hanging: paid →
+/** every 5 minutes: payments a gateway left undecided are asked again, so none is left hanging (iSunnyMoney: all of them;
+    the others: only once the bank sent the customer back as paid, since asking earlier could fail a payment that is still
+    being made): paid →
     settled; refused → failed; still "pending" an hour after it started → failed (the bank session is long gone); no
     readable answer for six hours → staff are told to check it by hand (it may have been paid) */
 export async function sweepPayments(db: DB, now = new Date()) {
-  const open = await db.select().from(payments).where(and(eq(payments.status, "pending"), eq(payments.gateway, "isunnymoney"), sql`${payments.authority} is not null`,
+  const open = await db.select().from(payments).where(and(eq(payments.status, "pending"), or(eq(payments.gateway, "isunnymoney"), isNotNull(payments.returnedAt)), isNotNull(payments.authority),
     sql`${payments.createdAt} < ${new Date(now.getTime() - 2 * 60_000)}`, sql`${payments.createdAt} > ${new Date(now.getTime() - 6 * 3600_000)}`));
   let settled = 0, failed = 0;
+  const creds = await loadPayCreds(db);
   for (const p of open) {
-    const r = await completePayment(db, p.gateway, p.authority!, new URLSearchParams());
+    const label = gatewayById(p.gateway, creds)?.label ?? p.gateway;
+    const r = await completePayment(db, p.gateway, p.authority!, new URLSearchParams({ Status: "OK", status: "10", order_id: p.id })); // what the bank said when it sent the customer back
     const age = now.getTime() - p.createdAt.getTime();
     if (r.ok) { settled++; continue; }
     if (!r.pending) { failed++; continue; }
@@ -224,7 +229,7 @@ export async function sweepPayments(db: DB, now = new Date()) {
       failed++;
     } else if (age > 6 * 3600_000 - 5 * 60_000) {
       const staff = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), inArray(users.staffRole, ["owner", "finance"])));
-      for (const s of staff) await notify(db, s.id, "wallet", "پرداخت " + p.id + " (" + p.amount.toLocaleString("fa-IR") + " تومان) شش ساعت بی‌پاسخ ماند؛ در پنل آی‌سانی‌مانی بررسی کنید.");
+      for (const s of staff) await notify(db, s.id, "wallet", "پرداخت " + p.id + " (" + p.amount.toLocaleString("fa-IR") + " تومان) شش ساعت بی‌پاسخ ماند؛ در پنل " + label + " بررسی کنید.");
     }
   }
   return { checked: open.length, settled, failed };

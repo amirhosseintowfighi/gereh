@@ -25,10 +25,22 @@ export interface Gateway {
   verify(authority: string, amount: number, callback: URLSearchParams): Promise<Verified>;
 }
 
-async function post<T>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: T }> {
+/** answered: the gateway itself replied (a JSON object, no server error); anything else says nothing about the payment */
+async function post<T>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: T; answered: boolean }> {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
-  return { status: res.status, json: (await res.json().catch(() => ({}))) as T };
+  const json: unknown = await res.json().catch(() => null);
+  const isObj = !!json && typeof json === "object";
+  return { status: res.status, json: (isObj ? json : {}) as T, answered: isObj && res.status < 500 };
 }
+/** no answer, or one that is neither yes nor no: the customer may have paid, so the payment stays open (pay.sweep) */
+function undecided(gateway: string, authority: string, why: unknown): Verified {
+  console.error("[pay] " + gateway + " verify undecided", authority, why);
+  return { ok: false, pending: true, unanswered: true, reason: "پاسخ درگاه هنوز نرسیده است؛ پرداخت چند دقیقه دیگر دوباره بررسی می‌شود." };
+}
+/** Zarinpal's refusals that will not change: amount differs, not paid, another merchant's, unknown authority */
+const ZARINPAL_NO = new Set([-50, -51, -53, -54, -55]);
+/** IDPay: statuses 1–7 (not paid, failed, error, blocked, returned, reversed, cancelled) and errors 53/54 (cannot be verified, expired) */
+const IDPAY_NO = new Set([1, 2, 3, 4, 5, 6, 7]), IDPAY_ERR = new Set([53, 54]);
 
 export class Zarinpal implements Gateway {
   id = "zarinpal" as const;
@@ -45,10 +57,13 @@ export class Zarinpal implements Gateway {
   }
   async verify(authority: string, amount: number, cb: URLSearchParams): Promise<Verified> {
     if (cb.get("Status") !== "OK") return { ok: false, reason: "پرداخت لغو شد." };
-    const { json } = await post<{ data?: { code?: number; ref_id?: number } }>(this.base + "/pg/v4/payment/verify.json", { merchant_id: this.merchant, amount: amount * 10, authority });
-    const code = json.data?.code;
-    if ((code === 100 || code === 101) && json.data?.ref_id) return { ok: true, refId: String(json.data.ref_id) };
-    return { ok: false, reason: "تأیید پرداخت ناموفق بود (کد " + (code ?? "?") + ")." };
+    let r;
+    try { r = await post<{ data?: { code?: number; ref_id?: number }; errors?: { code?: number } }>(this.base + "/pg/v4/payment/verify.json", { merchant_id: this.merchant, amount: amount * 10, authority }); }
+    catch (e) { return undecided(this.id, authority, e); }
+    const code = r.json.data?.code ?? r.json.errors?.code;
+    if (r.answered && (code === 100 || code === 101) && r.json.data?.ref_id) return { ok: true, refId: String(r.json.data.ref_id) };
+    if (r.answered && ZARINPAL_NO.has(Number(code))) return { ok: false, reason: "تأیید پرداخت ناموفق بود (کد " + code + ")." };
+    return undecided(this.id, authority, { http: r.status, code });
   }
 }
 
@@ -67,9 +82,13 @@ export class IdPay implements Gateway {
   async verify(authority: string, amount: number, cb: URLSearchParams): Promise<Verified> {
     // IDPay status 10 = awaiting verification; anything else means the customer did not pay
     if (cb.get("status") !== "10" && cb.get("status") !== "100" && cb.get("status") !== "101") return { ok: false, reason: "پرداخت لغو شد." };
-    const { json } = await post<{ status?: number; track_id?: string; amount?: string | number; payment?: { track_id?: string } }>("https://api.idpay.ir/v1.1/payment/verify", { id: authority, order_id: cb.get("order_id") }, this.headers);
-    if ((json.status === 100 || json.status === 101) && Number(json.amount) === amount * 10) return { ok: true, refId: String(json.payment?.track_id ?? json.track_id ?? authority) };
-    return { ok: false, reason: "تأیید پرداخت ناموفق بود." };
+    let r;
+    try { r = await post<{ status?: number; error_code?: number; track_id?: string; amount?: string | number; payment?: { track_id?: string } }>("https://api.idpay.ir/v1.1/payment/verify", { id: authority, order_id: cb.get("order_id") }, this.headers); }
+    catch (e) { return undecided(this.id, authority, e); }
+    const { json } = r, status = Number(json.status), paid = status === 100 || status === 101;
+    if (r.answered && paid && Number(json.amount) === amount * 10) return { ok: true, refId: String(json.payment?.track_id ?? json.track_id ?? authority) };
+    if (r.answered && (paid || IDPAY_NO.has(status) || IDPAY_ERR.has(Number(json.error_code)))) return { ok: false, reason: "تأیید پرداخت ناموفق بود." };
+    return undecided(this.id, authority, { http: r.status, status: json.status, error: json.error_code });
   }
 }
 

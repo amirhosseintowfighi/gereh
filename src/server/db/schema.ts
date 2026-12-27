@@ -216,6 +216,8 @@ export const payments = pgTable("payments", {
   refId: text("ref_id"),
   status: text("status", { enum: ["pending", "paid", "failed"] }).notNull().default("pending"),
   createdAt: created(), verifiedAt: ts("verified_at"),
+  /** the bank sent the customer back as paid but the gateway did not answer the verify call: pay.sweep asks again */
+  returnedAt: ts("returned_at"),
 }, (t) => [uniqueIndex("payments_authority_uq").on(t.gateway, t.authority)]);
 
 export const tickets = pgTable("tickets", {
