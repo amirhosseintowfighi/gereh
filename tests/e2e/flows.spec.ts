@@ -455,7 +455,7 @@ test("account: the email changes only with the password and the code sent to the
   await box.getByLabel("ایمیل جدید").fill("new-owner@example.com");
   await box.getByLabel("رمز فعلی حساب").fill("Wrong-pass-1");
   await box.getByRole("button", { name: "ارسال کد" }).click();
-  await expect(page.getByText("رمز فعلی درست نیست.")).toBeVisible();
+  await expect(page.getByText("رمز فعلی درست نیست.").first()).toBeVisible();
   await box.getByLabel("رمز فعلی حساب").fill("Demo1234!");
   await box.getByRole("button", { name: "ارسال کد" }).click();
   await expect(box.getByText("new-owner@example.com")).toBeVisible();

@@ -39,16 +39,18 @@ export function UserDashboard() {
   const unpaid = db.invoices.filter((i) => i.userId === myId && (i.status === "unpaid" || i.status === "overdue"));
   const openT = db.tickets.filter((t) => t.userId === myId && t.status !== "closed");
   const services = servers.length + db.hosting.filter((h) => h.userId === myId).length + db.domains.filter((d) => d.userId === myId).length;
+  // a team member may not see every section: say nothing about what is hidden, rather than "none" or "all paid"
+  const servicesHidden = !!useSession()?.teamRole && services === 0;
   const ann = db.announcements[0];
   const suspendedN = servers.filter((s) => s.status === "suspended").length + db.hosting.filter((h) => h.userId === myId && h.status === "suspended").length;
   const stoppedN = servers.filter((s) => s.status === "stopped").length;
   const health = suspendedN ? fa(suspendedN) + " سرویس معلق است؛ صورتحساب‌ها را بررسی کنید."
     : unpaid.some((i) => i.status === "overdue") ? "صورتحساب سررسیدگذشته دارید؛ برای جلوگیری از تعلیق پرداخت کنید."
     : stoppedN ? fa(stoppedN) + " سرور خاموش است."
-    : services ? "همه سرویس‌های شما فعال هستند." : "هنوز سرویسی ندارید.";
+    : servicesHidden ? "" : services ? "همه سرویس‌های شما فعال هستند." : "هنوز سرویسی ندارید.";
   return (
     <div>
-      <PageTitle title={"سلام، " + me.name.split(" ")[0]} sub={"امروز " + nowFa() + "؛ " + health} action={newBtn("/vps", "سرویس جدید")} />
+      <PageTitle title={"سلام، " + me.name.split(" ")[0]} sub={"امروز " + nowFa() + (health && "؛ " + health)} action={newBtn("/vps", "سرویس جدید")} />
       {ann && (
         <div className={"mb-6 rounded-2xl border p-4 flex gap-3 text-sm " + (ann.level === "critical" ? "border-rose-300/25 bg-rose-400/[0.07]" : ann.level === "warning" ? "border-amber-300/25 bg-amber-400/[0.07]" : "border-sky-300/20 bg-sky-400/[0.07]")} role="note">
           <Icon name="megaphone" size={19} className={"mt-0.5 " + (ann.level === "critical" ? "text-rose-200" : ann.level === "warning" ? "text-amber-200" : "text-sky-200")} />
@@ -57,9 +59,9 @@ export function UserDashboard() {
       )}
       <OnboardingCard />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard icon="server" label="سرویس‌های فعال" value={services} sub={fa(servers.filter((s) => s.status === "running").length) + " سرور روشن"} href="/panel/servers" />
+        {!servicesHidden && <StatCard icon="server" label="سرویس‌های فعال" value={services} sub={fa(servers.filter((s) => s.status === "running").length) + " سرور روشن"} href="/panel/servers" />}
         {!me.balanceHidden && <StatCard icon="wallet" label="موجودی کیف پول" value={me.balance} suffix="تومان" href="/panel/billing?tab=wallet" />}
-        <StatCard icon="receipt" label="صورتحساب پرداخت‌نشده" value={unpaid.length} sub={unpaid.length ? toman(unpaid.reduce((s, i) => s + invGross(i, db.settings.tax), 0)) : "همه پرداخت شده"} tone={unpaid.length ? "down" : ""} href="/panel/billing" />
+        {!me.balanceHidden && <StatCard icon="receipt" label="صورتحساب پرداخت‌نشده" value={unpaid.length} sub={unpaid.length ? toman(unpaid.reduce((s, i) => s + invGross(i, db.settings.tax), 0)) : "همه پرداخت شده"} tone={unpaid.length ? "down" : ""} href="/panel/billing" />}
         <StatCard icon="message-circle" label="تیکت‌های باز" value={openT.length} href="/panel/tickets" />
       </div>
       <MonitorWidget />
