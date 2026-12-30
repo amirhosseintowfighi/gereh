@@ -444,3 +444,27 @@ test.describe("gereh apps (paas)", () => {
     await expect(page.getByText("اتصال برقرار است")).toContainText("simulator");
   });
 });
+
+test("account: the email changes only with the password and the code sent to the new address", async ({ page, request }) => {
+  await login(page);
+  await expect(page).toHaveURL(/\/panel$/);
+  await page.goto("/panel/account");
+  await expect(page.getByText("تأییدنشده")).toBeVisible();
+  await page.getByRole("button", { name: "تغییر ایمیل" }).click();
+  const box = page.getByRole("dialog", { name: "تغییر ایمیل" });
+  await box.getByLabel("ایمیل جدید").fill("new-owner@example.com");
+  await box.getByLabel("رمز فعلی حساب").fill("Wrong-pass-1");
+  await box.getByRole("button", { name: "ارسال کد" }).click();
+  await expect(page.getByText("رمز فعلی درست نیست.").first()).toBeVisible();
+  await box.getByLabel("رمز فعلی حساب").fill("Demo1234!");
+  await box.getByRole("button", { name: "ارسال کد" }).click();
+  await expect(box.getByText("new-owner@example.com")).toBeVisible();
+  const { outbox } = await (await request.get("/api/test")).json() as { outbox: { to: string; text: string }[] };
+  const code = /(\d{6})/.exec(outbox.find((m) => m.to === "new-owner@example.com")!.text)![1];
+  await box.getByRole("textbox").first().click();
+  await page.keyboard.type(code);
+  await box.getByRole("button", { name: "تأیید و ذخیره" }).click();
+  await expect(box).toBeHidden();
+  await expect(page.getByText("new-owner@example.com")).toBeVisible();
+  await expect(page.getByText("تأییدشده", { exact: true })).toBeVisible();
+});

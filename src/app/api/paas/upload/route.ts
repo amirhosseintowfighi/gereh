@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { DETECT_READ, detectStack } from "@/lib/paas";
+import { needMember } from "@/server/account-extras";
 import { rateLimit } from "@/server/auth";
 import { context, needUser } from "@/server/ctx";
 import { errorResponse, sameOrigin } from "@/server/http";
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
       if (!sameOrigin(req)) return NextResponse.json({ error: "درخواست نامعتبر است." }, { status: 403 });
       const ctx = await context();
       uid = needUser(ctx).uid;
+      await needMember(ctx, "paas.deploy");
       await rateLimit(ctx.db, "paas-upload:" + uid, 30, 3600);
     }
     if (Number(req.headers.get("content-length") || 0) > MAX_UPLOAD + 1024 * 1024) fail("حجم فایل باید کمتر از ۲۰۰ مگابایت باشد.", 413);

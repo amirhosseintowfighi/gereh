@@ -2,6 +2,7 @@
 import { AdvisorWidget } from "./advisor";
 import { MonitorWidget } from "./monitor";
 import { OnboardingCard } from "./onboarding";
+import { ContactFields } from "./contact";
 import { NotifMatrix, SecurityExtras, TeamExtras } from "./billing-extras";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -10,7 +11,7 @@ import { locLabel } from "@/lib/catalog";
 import { BTN_G, BTN_MD, BTN_P, BTN_SM, INPUT, TEXTAREA } from "@/lib/cls";
 import { fa, nowFa, toEnDigits, toman } from "@/lib/format";
 import { SITE_URL } from "@/lib/seo";
-import { api, byId, gatewayName, invGross, invTotal, useDB, useMyId, type Invoice, type Server, type Ticket } from "@/lib/store";
+import { api, byId, gatewayName, invGross, invTotal, useDB, useMyId, type Invoice, type Server, type Ticket, useSession } from "@/lib/store";
 import { newSecret, otpauthUrl } from "@/lib/totp";
 import { useApp } from "../app-context";
 import { Wordmark } from "../brand";
@@ -38,16 +39,18 @@ export function UserDashboard() {
   const unpaid = db.invoices.filter((i) => i.userId === myId && (i.status === "unpaid" || i.status === "overdue"));
   const openT = db.tickets.filter((t) => t.userId === myId && t.status !== "closed");
   const services = servers.length + db.hosting.filter((h) => h.userId === myId).length + db.domains.filter((d) => d.userId === myId).length;
+  // a team member may not see every section: say nothing about what is hidden, rather than "none" or "all paid"
+  const servicesHidden = !!useSession()?.teamRole && services === 0;
   const ann = db.announcements[0];
   const suspendedN = servers.filter((s) => s.status === "suspended").length + db.hosting.filter((h) => h.userId === myId && h.status === "suspended").length;
   const stoppedN = servers.filter((s) => s.status === "stopped").length;
   const health = suspendedN ? fa(suspendedN) + " سرویس معلق است؛ صورتحساب‌ها را بررسی کنید."
     : unpaid.some((i) => i.status === "overdue") ? "صورتحساب سررسیدگذشته دارید؛ برای جلوگیری از تعلیق پرداخت کنید."
     : stoppedN ? fa(stoppedN) + " سرور خاموش است."
-    : services ? "همه سرویس‌های شما فعال هستند." : "هنوز سرویسی ندارید.";
+    : servicesHidden ? "" : services ? "همه سرویس‌های شما فعال هستند." : "هنوز سرویسی ندارید.";
   return (
     <div>
-      <PageTitle title={"سلام، " + me.name.split(" ")[0]} sub={"امروز " + nowFa() + "؛ " + health} action={newBtn("/vps", "سرویس جدید")} />
+      <PageTitle title={"سلام، " + me.name.split(" ")[0]} sub={"امروز " + nowFa() + (health && "؛ " + health)} action={newBtn("/vps", "سرویس جدید")} />
       {ann && (
         <div className={"mb-6 rounded-2xl border p-4 flex gap-3 text-sm " + (ann.level === "critical" ? "border-rose-300/25 bg-rose-400/[0.07]" : ann.level === "warning" ? "border-amber-300/25 bg-amber-400/[0.07]" : "border-sky-300/20 bg-sky-400/[0.07]")} role="note">
           <Icon name="megaphone" size={19} className={"mt-0.5 " + (ann.level === "critical" ? "text-rose-200" : ann.level === "warning" ? "text-amber-200" : "text-sky-200")} />
@@ -56,9 +59,9 @@ export function UserDashboard() {
       )}
       <OnboardingCard />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard icon="server" label="سرویس‌های فعال" value={services} sub={fa(servers.filter((s) => s.status === "running").length) + " سرور روشن"} href="/panel/servers" />
-        <StatCard icon="wallet" label="موجودی کیف پول" value={me.balance} suffix="تومان" href="/panel/billing?tab=wallet" />
-        <StatCard icon="receipt" label="صورتحساب پرداخت‌نشده" value={unpaid.length} sub={unpaid.length ? toman(unpaid.reduce((s, i) => s + invGross(i, db.settings.tax), 0)) : "همه پرداخت شده"} tone={unpaid.length ? "down" : ""} href="/panel/billing" />
+        {!servicesHidden && <StatCard icon="server" label="سرویس‌های فعال" value={services} sub={fa(servers.filter((s) => s.status === "running").length) + " سرور روشن"} href="/panel/servers" />}
+        {!me.balanceHidden && <StatCard icon="wallet" label="موجودی کیف پول" value={me.balance} suffix="تومان" href="/panel/billing?tab=wallet" />}
+        {!me.balanceHidden && <StatCard icon="receipt" label="صورتحساب پرداخت‌نشده" value={unpaid.length} sub={unpaid.length ? toman(unpaid.reduce((s, i) => s + invGross(i, db.settings.tax), 0)) : "همه پرداخت شده"} tone={unpaid.length ? "down" : ""} href="/panel/billing" />}
         <StatCard icon="message-circle" label="تیکت‌های باز" value={openT.length} href="/panel/tickets" />
       </div>
       <MonitorWidget />
@@ -423,6 +426,7 @@ export function UserTickets({ id }: { id?: string }) {
 /* ================= SSH & API ================= */
 export function UserKeys() {
   const db = useDB();
+  const member = !!useSession()?.teamRole; // tokens are the owner's
   const { notify, confirm } = useApp();
   const [keyM, setKeyM] = useState(false);
   const [tokM, setTokM] = useState(false);
@@ -441,8 +445,8 @@ export function UserKeys() {
             </div>
           ))}
         </Card>
-        <Card title="توکن‌های API" icon="code-xml" pad="p-3 sm:p-4" action={<button type="button" onClick={() => { setSecret(""); setTk({ name: "", scope: "read", expires: "۹۰ روز" }); setTokM(true); }} className={BTN_P + BTN_SM}><Icon name="plus" size={14} /> توکن جدید</button>}>
-          {db.apiTokens.length === 0 ? <Empty icon="code-xml" title="توکنی ندارید" /> : db.apiTokens.map((x) => (
+        <Card title="توکن‌های API" icon="code-xml" pad="p-3 sm:p-4" action={!member && <button type="button" onClick={() => { setSecret(""); setTk({ name: "", scope: "read", expires: "۹۰ روز" }); setTokM(true); }} className={BTN_P + BTN_SM}><Icon name="plus" size={14} /> توکن جدید</button>}>
+          {member ? <Empty icon="code-xml" title="توکن‌های API با صاحب حساب است" text="توکن به کل حساب دسترسی دارد؛ برای ساخت یا ابطال آن از صاحب حساب بخواهید." /> : db.apiTokens.length === 0 ? <Empty icon="code-xml" title="توکنی ندارید" /> : db.apiTokens.map((x) => (
             <div key={x.id} className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-white/[0.03]">
               <div><div className="text-sm font-bold ltr text-end">{x.name}</div><div className="text-[11px] text-white/55 mt-1 flex gap-3"><Badge tone={x.scope === "read" ? "gray" : "amber"}>{x.scope === "read" ? "فقط خواندن" : "خواندن و نوشتن"}</Badge><span>آخرین استفاده: {x.lastUsed}</span></div></div>
               <AsyncButton className="text-xs text-rose-300 hover:text-rose-200 px-2" danger confirmText="توکن باطل شود؟ برنامه‌هایی که از آن استفاده می‌کنند قطع می‌شوند." onClick={async () => { await api.account.revokeToken(x.id); notify("توکن باطل شد"); }}>ابطال</AsyncButton>
@@ -532,11 +536,11 @@ function AccountView() {
   const { notify } = useApp();
   const me = byId(db.users, myId)!;
   const [tab, setTab] = useState("profile");
-  const [p, setP] = useState({ name: me.name, email: me.email, phone: me.phone, company: me.company });
+  const [p, setP] = useState({ name: me.name, company: me.company });
   const [pw, setPw] = useState({ cur: "", next: "", rep: "" });
   const [twofaM, setTwofaM] = useState(false);
   const [twofaOff, setTwofaOff] = useState(false);
-  const kycSteps: [string, boolean][] = [["تأیید شماره موبایل", true], ["تأیید ایمیل", true], ["بارگذاری تصویر کارت ملی", me.kyc !== "none"], ["تأیید نهایی توسط کارشناس", me.kyc === "verified"]];
+  const kycSteps: [string, boolean][] = [["تأیید شماره موبایل", true], ["تأیید ایمیل", db.emailVerified], ["بارگذاری تصویر کارت ملی", me.kyc !== "none"], ["تأیید نهایی توسط کارشناس", me.kyc === "verified"]];
   return (
     <div>
       <PageTitle title="تنظیمات حساب" />
@@ -548,10 +552,9 @@ function AccountView() {
             <div className="grid sm:grid-cols-2 gap-4 max-w-3xl">
               <Field label="نام و نام خانوادگی"><input autoComplete="name" value={p.name} onChange={(e) => setP((s) => ({ ...s, name: e.target.value }))} className={INPUT} /></Field>
               <Field label="نام شرکت (اختیاری)"><input autoComplete="organization" value={p.company} onChange={(e) => setP((s) => ({ ...s, company: e.target.value }))} className={INPUT} /></Field>
-              <Field label="ایمیل"><input type="email" autoComplete="email" value={p.email} onChange={(e) => setP((s) => ({ ...s, email: e.target.value }))} dir="ltr" className={INPUT + " text-start"} /></Field>
-              <Field label="موبایل" hint="تغییر موبایل نیاز به تأیید پیامکی دارد."><input type="tel" autoComplete="tel" value={p.phone} onChange={(e) => setP((s) => ({ ...s, phone: e.target.value }))} dir="ltr" className={INPUT + " text-start tabular"} /></Field>
             </div>
-            <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { await api.account.updateProfile({ ...p, name: p.name.trim(), email: p.email.trim(), phone: toEnDigits(p.phone.trim()), company: p.company.trim() }); notify("پروفایل ذخیره شد"); }}>ذخیره تغییرات</AsyncButton></div>
+            <div className="mt-6 flex justify-end max-w-3xl"><AsyncButton onClick={async () => { await api.account.updateProfile({ name: p.name.trim(), company: p.company.trim() }); notify("پروفایل ذخیره شد"); }}>ذخیره تغییرات</AsyncButton></div>
+            <ContactFields email={me.email} phone={me.phone} verified={db.emailVerified} />
           </Card>
         )}
         {tab === "security" && (

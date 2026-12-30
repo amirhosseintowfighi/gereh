@@ -4,6 +4,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { NextResponse } from "next/server";
 import { WP_MAX_IMPORT } from "@/lib/wordpress";
+import { needMember } from "@/server/account-extras";
 import { rateLimit } from "@/server/auth";
 import { context, needUser } from "@/server/ctx";
 import { errorResponse, sameOrigin } from "@/server/http";
@@ -20,6 +21,7 @@ export async function PUT(req: Request) {
     if (!sameOrigin(req)) return NextResponse.json({ error: "درخواست نامعتبر است." }, { status: 403 });
     const ctx = await context();
     const uid = needUser(ctx).uid;
+    await needMember(ctx, "wp.import");
     await rateLimit(ctx.db, "wp-upload:" + uid, 10, 3600);
     if (Number(req.headers.get("content-length") || 0) > WP_MAX_IMPORT) fail("حجم فایل پشتیبان باید کمتر از ۴ گیگابایت باشد.", 413);
     if (!req.body) fail("فایل پشتیبان را انتخاب کنید.");

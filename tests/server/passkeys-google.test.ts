@@ -134,6 +134,8 @@ describe("sign in with Google", () => {
   });
 
   it("connects an existing account with the same verified email, and refuses an unverified one", async () => {
+    // an account whose email was never proven is handled in email-verified.test.ts
+    await (await db()).update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, "u1"));
     const r = await googleAs({ sub: "g-2", email: "demo@gereh.net" });
     expect(r).toMatchObject({ linked: true, created: false }); expect(r.user.id).toBe("u1");
     await expect(googleAs({ sub: "g-3", email: "someone@example.com", email_verified: false })).rejects.toThrow("تأیید نشده");

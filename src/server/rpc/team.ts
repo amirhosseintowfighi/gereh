@@ -5,7 +5,8 @@ import { z } from "zod";
 import { EMAIL_RE } from "@/lib/format";
 import { SITE_URL } from "@/lib/seo";
 import { method, needUser } from "../ctx";
-import { sessions, teamInvites, teamMembers, users } from "../db/schema";
+import type { DB } from "../db/client";
+import { apiTokens, sessions, teamInvites, teamMembers, users } from "../db/schema";
 import { sendEmail } from "../messaging";
 import { fail, logActivity, notify, rid, sha256 } from "../util";
 
@@ -13,6 +14,13 @@ const role = z.enum(["admin", "tech", "billing"]);
 export const ROLE_LABEL: Record<string, string> = { admin: "مدیر حساب", tech: "فنی", billing: "مالی" };
 /** only the account owner (not a member working in it) manages the team */
 const owner = (ctx: Parameters<typeof needUser>[0]) => { const a = needUser(ctx); if (a.uid !== a.user.id) fail("فقط صاحب حساب می‌تواند تیم را مدیریت کند.", 403); return a; };
+
+/** account admins could make API tokens until this was limited to the owner, and a token does not say who made it: when
+    someone leaves, the owner is asked to review the ones the account has */
+async function reviewTokens(db: DB, ownerId: string, who: string) {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(apiTokens).where(eq(apiTokens.userId, ownerId));
+  if (n) await notify(db, ownerId, "key-round", who + " دیگر عضو تیم شما نیست. توکن‌های API حساب را در «SSH و API» بازبینی و موارد ناشناس را باطل کنید.");
+}
 
 export const teamRpc = {
   "team.invite": method(z.tuple([z.string().max(120), role, z.string().url().max(200).optional()]), async (ctx, [raw, r, origin]) => {
@@ -69,8 +77,11 @@ export const teamRpc = {
 
   "team.remove": method(z.tuple([z.string().max(40)]), async (ctx, [memberId]) => {
     const a = owner(ctx);
-    await ctx.db.delete(teamMembers).where(and(eq(teamMembers.ownerId, a.uid), eq(teamMembers.memberId, memberId)));
+    const gone = await ctx.db.delete(teamMembers).where(and(eq(teamMembers.ownerId, a.uid), eq(teamMembers.memberId, memberId))).returning({ id: teamMembers.id });
     await ctx.db.update(sessions).set({ actingAs: null }).where(and(eq(sessions.userId, memberId), eq(sessions.actingAs, a.uid)));
+    if (!gone.length) return;
+    const [m] = await ctx.db.select({ name: users.name }).from(users).where(eq(users.id, memberId));
+    await reviewTokens(ctx.db, a.uid, m?.name ?? "یک عضو");
   }),
 
   /** member: work in a team account (ownerId) or go back to their own (null) */
@@ -86,7 +97,8 @@ export const teamRpc = {
 
   "team.leave": method(z.tuple([z.string().max(40)]), async (ctx, [ownerId]) => {
     const a = needUser(ctx);
-    await ctx.db.delete(teamMembers).where(and(eq(teamMembers.ownerId, ownerId), eq(teamMembers.memberId, a.user.id)));
+    const gone = await ctx.db.delete(teamMembers).where(and(eq(teamMembers.ownerId, ownerId), eq(teamMembers.memberId, a.user.id))).returning({ id: teamMembers.id });
     await ctx.db.update(sessions).set({ actingAs: null }).where(and(eq(sessions.userId, a.user.id), eq(sessions.actingAs, ownerId)));
+    if (gone.length) await reviewTokens(ctx.db, ownerId, a.user.name);
   }),
 };

@@ -7,10 +7,12 @@ import { and, asc, count, desc, eq, gte, inArray, max, ne, sql, sum } from "driz
 import { can, maskEmail, maskPhone, roleLabel, type Perm } from "@/lib/rbac";
 import type { Plan, Tld } from "@/lib/catalog";
 import { faDate, faDateTime } from "@/lib/jalali";
+import { TEAM_SERVICES } from "@/lib/vps-billing";
 import type { ClientDB, Session, Settings } from "@/lib/types";
 import type { DB } from "./db/client";
 import * as t from "./db/schema";
 import type { Auth } from "./auth";
+import { memberAccess } from "./account-extras";
 import { paas } from "./paas/driver";
 import { virtFromEnv } from "./virt/driver";
 import { planHints, quotaOf, syncInfo } from "./virt/sync";
@@ -81,7 +83,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   const tlds: Tld[] = tldRows.map((x) => ({ tld: x.tld, reg: x.reg, renew: x.renew, transfer: x.transfer, cat: x.cat, hot: x.hot, promo: x.promo }));
   const empty: ClientDB = {
     users: [], servers: [], hosting: [], domains: [], invoices: [], transactions: [], tickets: [], sshKeys: [], apiTokens: [], sessions: [],
-    notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
+    notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, emailVerified: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
     settings: { ...settings, smsKeySet: false }, plans, tlds, virt: {}, virtLog: [], planMap: [], undelivered: 0, osTemplates: [], isos: [], affiliate: { code: "", referred: 0, earned: 0 }, incidents: [], chats: [], posts: [], devopsLeads: [], devopsProjects: [], paasApps: [], paasDbs: [], paasPlans: [], paasDriver: "", inquiry: EMPTY_INQUIRY, ai: EMPTY_AI, geo: EMPTY_GEO, storage: EMPTY_STORAGE, team: { members: [], invites: [], memberships: [] },
   };
   if (!auth) return { session: null, db: empty };
@@ -91,20 +93,28 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   /* staff get only what their role may see (src/lib/rbac.ts); hiding a page in the panel is not the gate, this is */
   const sees = (p: Perm) => admin && can(auth.user.staffRole, p);
   const vUsers = sees("users:view"), vSvc = sees("services:view"), vBill = sees("billing:view"), vTk = sees("tickets:view"), pii = sees("users:pii");
-  const own = <T extends { userId: unknown }>(col: T["userId"], ok = true) => (admin ? (ok ? undefined : sql`false`) : eq(col as never, uid));
+  /* a team member gets the sections their role may read through RPC, and secrets only with the method that uses them */
+  const may = await memberAccess(db, admin ? null : auth);
+  const reads = (group: string) => may(group + ".list");
+  // notifications and the activity log mention every service, billing included
+  const readsAll = Object.keys(TEAM_SERVICES).every(reads);
+  const owner = !auth.teamRole;
+  /** the account id for a section's queries; "" (nobody) when the member may not read it, which leaves only the public plans */
+  const uidFor = (group: string) => (reads(group) ? uid : "");
+  const own = <T extends { userId: unknown }>(col: T["userId"], ok: boolean, group: string) => (admin ? (ok ? undefined : sql`false`) : eq(col as never, uidFor(group)));
 
   const [users, servers, hosting, domains, invoices, items, txs, tickets, msgs, anns, osT, isoRows, nodes] = await Promise.all([
     admin && vUsers ? db.select().from(t.users).orderBy(asc(t.users.createdAt)) : db.select().from(t.users).where(eq(t.users.id, uid)),
-    db.select().from(t.servers).where(own(t.servers.userId, vSvc)).orderBy(asc(t.servers.createdAt)),
-    db.select().from(t.hosting).where(own(t.hosting.userId, vSvc)).orderBy(asc(t.hosting.createdAt)),
-    db.select().from(t.domains).where(own(t.domains.userId, vSvc)).orderBy(asc(t.domains.registeredAt)),
-    db.select().from(t.invoices).where(own(t.invoices.userId, vBill)).orderBy(desc(t.invoices.createdAt), desc(t.invoices.id)),
+    db.select().from(t.servers).where(own(t.servers.userId, vSvc, "servers")).orderBy(asc(t.servers.createdAt)),
+    db.select().from(t.hosting).where(own(t.hosting.userId, vSvc, "hosting")).orderBy(asc(t.hosting.createdAt)),
+    db.select().from(t.domains).where(own(t.domains.userId, vSvc, "domains")).orderBy(asc(t.domains.registeredAt)),
+    db.select().from(t.invoices).where(own(t.invoices.userId, vBill, "billing")).orderBy(desc(t.invoices.createdAt), desc(t.invoices.id)),
     admin ? (vBill ? db.select().from(t.invoiceItems).orderBy(asc(t.invoiceItems.id)) : [])
-      : db.select({ id: t.invoiceItems.id, invoiceId: t.invoiceItems.invoiceId, desc: t.invoiceItems.desc, amount: t.invoiceItems.amount }).from(t.invoiceItems).innerJoin(t.invoices, eq(t.invoices.id, t.invoiceItems.invoiceId)).where(eq(t.invoices.userId, uid)).orderBy(asc(t.invoiceItems.id)),
-    db.select().from(t.transactions).where(own(t.transactions.userId, vBill)).orderBy(desc(t.transactions.createdAt)),
-    db.select().from(t.tickets).where(own(t.tickets.userId, vTk)).orderBy(desc(t.tickets.updatedAt)),
+      : db.select({ id: t.invoiceItems.id, invoiceId: t.invoiceItems.invoiceId, desc: t.invoiceItems.desc, amount: t.invoiceItems.amount }).from(t.invoiceItems).innerJoin(t.invoices, eq(t.invoices.id, t.invoiceItems.invoiceId)).where(eq(t.invoices.userId, uidFor("billing"))).orderBy(asc(t.invoiceItems.id)),
+    db.select().from(t.transactions).where(own(t.transactions.userId, vBill, "billing")).orderBy(desc(t.transactions.createdAt)),
+    db.select().from(t.tickets).where(own(t.tickets.userId, vTk, "tickets")).orderBy(desc(t.tickets.updatedAt)),
     admin ? (vTk ? db.select().from(t.ticketMessages).orderBy(asc(t.ticketMessages.id)) : [])
-      : db.select({ id: t.ticketMessages.id, ticketId: t.ticketMessages.ticketId, from: t.ticketMessages.from, name: t.ticketMessages.name, text: t.ticketMessages.text, createdAt: t.ticketMessages.createdAt, ai: t.ticketMessages.ai }).from(t.ticketMessages).innerJoin(t.tickets, eq(t.tickets.id, t.ticketMessages.ticketId)).where(eq(t.tickets.userId, uid)).orderBy(asc(t.ticketMessages.id)),
+      : db.select({ id: t.ticketMessages.id, ticketId: t.ticketMessages.ticketId, from: t.ticketMessages.from, name: t.ticketMessages.name, text: t.ticketMessages.text, createdAt: t.ticketMessages.createdAt, ai: t.ticketMessages.ai }).from(t.ticketMessages).innerJoin(t.tickets, eq(t.tickets.id, t.ticketMessages.ticketId)).where(eq(t.tickets.userId, uidFor("tickets"))).orderBy(asc(t.ticketMessages.id)),
     db.select().from(t.announcements).orderBy(desc(t.announcements.createdAt)),
     db.select().from(t.osTemplates).orderBy(asc(t.osTemplates.osid)),
     db.select().from(t.isos),
@@ -139,16 +149,16 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
 
   const me = users.find((u) => u.id === uid) || (await db.select().from(t.users).where(eq(t.users.id, uid)))[0];
   const [keys, tokens, sess, notifs, acts] = await Promise.all([
-    db.select().from(t.sshKeys).where(eq(t.sshKeys.userId, uid)).orderBy(asc(t.sshKeys.createdAt)),
-    db.select().from(t.apiTokens).where(eq(t.apiTokens.userId, uid)).orderBy(asc(t.apiTokens.createdAt)),
+    db.select().from(t.sshKeys).where(eq(t.sshKeys.userId, may("account.addKey") ? uid : "")).orderBy(asc(t.sshKeys.createdAt)),
+    db.select().from(t.apiTokens).where(eq(t.apiTokens.userId, owner ? uid : "")).orderBy(asc(t.apiTokens.createdAt)),
     db.select().from(t.sessions).where(eq(t.sessions.userId, auth.user.id)).orderBy(desc(t.sessions.lastSeenAt)),
-    db.select().from(t.notifications).where(eq(t.notifications.userId, uid)).orderBy(desc(t.notifications.createdAt)).limit(30),
-    db.select().from(t.activity).where(eq(t.activity.userId, uid)).orderBy(desc(t.activity.createdAt)).limit(50),
+    db.select().from(t.notifications).where(eq(t.notifications.userId, readsAll ? uid : "")).orderBy(desc(t.notifications.createdAt)).limit(30),
+    db.select().from(t.activity).where(eq(t.activity.userId, readsAll ? uid : "")).orderBy(desc(t.activity.createdAt)).limit(50),
   ]);
 
   const out: ClientDB = {
     ...empty,
-    users: users.map((u) => ({ id: u.id, name: u.name, email: !admin || pii || u.id === auth.user.id ? u.email : maskEmail(u.email), phone: !admin || pii || u.id === auth.user.id ? u.phone : maskPhone(u.phone), company: u.company, balance: u.balance, status: u.status, kyc: u.kyc, joined: faDate(u.createdAt), services: servicesBy.get(u.id) || 0, role: u.role, referralCode: u.referralCode, autoPay: u.autoPay })),
+    users: users.map((u) => ({ id: u.id, name: u.name, email: !admin || pii || u.id === auth.user.id ? u.email : maskEmail(u.email), phone: !admin || pii || u.id === auth.user.id ? u.phone : maskPhone(u.phone), company: u.company, ...(reads("billing") ? { balance: u.balance } : { balance: 0, balanceHidden: true as const }), status: u.status, kyc: u.kyc, joined: faDate(u.createdAt), services: servicesBy.get(u.id) || 0, role: u.role, referralCode: owner ? u.referralCode : "", autoPay: u.autoPay })),
     servers: servers.map((s) => ({
       id: s.id, userId: s.userId, name: s.name, plan: s.plan, cpu: s.cpu, ram: s.ram, disk: s.disk, loc: s.loc, os: s.os, ip: s.ip, ipv6: s.ipv6, rdns: s.rdns,
       status: s.status, created: faDate(s.createdAt), price: s.price, backups: s.backups, billing: s.billing, app: s.app, alerts: s.alerts,
@@ -164,13 +174,13 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
         ...(admin ? { node: sy?.node ?? "", error: sy?.lastError ?? "", hint: hints.get(s.id) ?? "" } : {}),
       } } : {}))(syncBy.get(s.id), lastLog.get(s.id)),
       // console passwords go only to the customer's own scope (staff use «ورود به‌جای کاربر» when they need the console)
-      vnc: { host: s.vncHost, port: s.vncPort, password: admin ? "" : s.vncPassword },
+      vnc: { host: s.vncHost, port: s.vncPort, password: admin || !may("servers.vnc") ? "" : s.vncPassword },
       ...((p) => (p ? { power: { action: p.action as "start" | "stop" | "restart" | "poweroff", since: faDateTime(p.requestedAt) } } : {}))(powerBy.get(s.id)),
       usage: (usageBy.get(s.id) || []).map((u) => ({ at: faDateTime(u.createdAt), cpu: u.cpu, ram: u.ram, disk: u.disk, netIn: u.netIn, netOut: u.netOut, bwUsed: u.bwUsed })),
       tasks: (taskBy.get(s.id) || []).map((x) => ({ id: x.id, action: x.action, status: x.status, progress: x.progress, at: faDateTime(x.createdAt) })),
     })),
     hosting: hosting.map((h) => ({ id: h.id, userId: h.userId, domain: h.domain, plan: h.plan, diskUsed: h.diskUsed, diskTotal: h.diskTotal, bwUsed: h.bwUsed, bwTotal: h.bwTotal, emails: h.emails, dbs: h.dbs, status: h.status, expires: faDate(h.expiresAt), price: h.price, panel: h.panel, server: h.server, autoRenew: h.autoRenew })),
-    domains: domains.map((d) => ({ id: d.id, userId: d.userId, name: d.name, registered: faDate(d.registeredAt), expires: faDate(d.expiresAt), autoRenew: d.autoRenew, privacy: d.privacy, locked: d.locked, status: d.status, ns: d.ns, authCode: d.locked || admin ? "" : d.authCode,
+    domains: domains.map((d) => ({ id: d.id, userId: d.userId, name: d.name, registered: faDate(d.registeredAt), expires: faDate(d.expiresAt), autoRenew: d.autoRenew, privacy: d.privacy, locked: d.locked, status: d.status, ns: d.ns, authCode: d.locked || admin || !may("domains.transferOut") ? "" : d.authCode,
       dns: (dnsBy.get(d.id) || []).map((r) => ({ id: r.id, type: r.type, name: r.name, value: r.value, ttl: r.ttl, ...(r.priority !== null ? { priority: r.priority } : {}), ...(r.proxied ? { proxied: true } : {}) })) })),
     invoices: invoices.map((i) => ({ id: i.id, userId: i.userId, date: faDate(i.createdAt), due: faDate(i.dueAt), status: i.status, tax: i.taxRate, official: i.official ?? null, paidAt: i.paidAt ? faDateTime(i.paidAt) : "", items: (itemsBy.get(i.id) || []).map((x) => ({ desc: x.desc, amount: x.amount })) })),
     transactions: txs.map((x) => ({ id: x.id, userId: x.userId, date: faDate(x.createdAt), type: x.type, amount: x.amount, method: x.method, desc: x.desc })),
@@ -181,11 +191,12 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
     apiTokens: tokens.map((k) => ({ id: k.id, name: k.name, scope: k.scope, created: faDate(k.createdAt), lastUsed: k.lastUsedAt ? faDate(k.lastUsedAt) : "—", expires: k.expiresAt ? faDate(k.expiresAt) : "بدون انقضا" })),
     sessions: sess.map((x) => ({ id: x.id.slice(0, 16), device: x.device || "مرورگر", ip: x.ip, place: "", last: ago(x.lastSeenAt), current: x.id === auth.sessionId })),
     notifPrefs: me?.notifPrefs || {},
-    channels: (await db.select().from(t.notifyChannels).where(eq(t.notifyChannels.userId, uid))).map((c) => ({
+    channels: (await db.select().from(t.notifyChannels).where(eq(t.notifyChannels.userId, owner ? uid : ""))).map((c) => ({
       id: c.id, kind: c.kind, label: c.label, target: c.kind === "webhook" ? c.target : "", events: c.events, active: c.active, lastStatus: c.lastStatus, lastAt: c.lastAt ? faDateTime(c.lastAt) : "",
     })),
     bots: await botFlags(db),
-    twofa: !!me?.twofaSecret,
+    twofa: owner && !!me?.twofaSecret,
+    emailVerified: !!me?.emailVerifiedAt,
     notifications: notifs.map((n) => ({ id: n.id, icon: n.icon, text: n.text, read: n.read, at: ago(n.createdAt) })),
     activity: acts.map((a) => ({ id: a.id, icon: a.icon, text: a.text, ip: a.ip, at: faDateTime(a.createdAt) })),
     announcements: anns.map((a) => ({ id: a.id, title: a.title, body: a.body, level: a.level, at: faDate(a.createdAt) })),
@@ -202,21 +213,21 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
     const aiSpent = await Promise.all(mem.map((m) => memberSpent(db, auth.uid, m.id, monthStart)));
     out.team = { members: mem.map((m, i) => ({ ...m, since: faDate(m.since), aiSpent: aiSpent[i] })), invites: inv.map((i) => ({ id: i.id, email: i.email, role: i.role, expires: faDate(i.expiresAt) })), memberships: ships };
   }
-  if (me) {
+  if (me && owner) {
     const [[ref], [earned]] = await Promise.all([
       db.select({ n: count() }).from(t.users).where(eq(t.users.referredBy, me.id)),
       db.select({ s: sum(t.transactions.amount) }).from(t.transactions).where(and(eq(t.transactions.userId, me.id), eq(t.transactions.type, "commission"))),
     ]);
     out.affiliate = { code: me.referralCode, referred: ref.n, earned: Number(earned.s || 0) };
   }
-  const projRows = await db.select().from(t.devopsProjects).where(own(t.devopsProjects.userId, sees("devops:view"))).orderBy(desc(t.devopsProjects.createdAt));
+  const projRows = await db.select().from(t.devopsProjects).where(own(t.devopsProjects.userId, sees("devops:view"), "devops")).orderBy(desc(t.devopsProjects.createdAt));
   out.devopsProjects = projRows.map((p) => ({ id: p.id, userId: p.userId, leadId: admin ? p.leadId : null, title: p.title, plan: p.plan, status: p.status, services: p.services, monthlyFee: p.monthlyFee, hoursIncluded: p.hoursIncluded, hoursUsed: p.hoursUsed, engineer: p.engineer, milestones: p.milestones,
     updates: [...p.updates].reverse().map((u) => ({ ...u, at: faDateTime(new Date(u.at)) })), nextBill: p.nextBillAt && p.status === "active" ? faDate(p.nextBillAt) : "", started: p.startedAt ? faDate(p.startedAt) : "" }));
-  Object.assign(out, await paasState(db, { uid, admin: admin && vSvc, domain: settings.paasDomain || process.env.PAAS_APPS_DOMAIN || "gereh.dev", siteUrl: (process.env.NEXT_PUBLIC_SITE_URL || "https://gereh.net").replace(/\/$/, "") }));
-  out.inquiry = await inquiryState(db, { uid, admin: sees("inquiry:view") });
-  out.ai = await aiState(db, { uid, admin: sees("ai:view") });
-  out.geo = await geoState(db, { uid, admin: sees("geo:view") });
-  out.storage = await storageState(db, { uid, admin: admin && vSvc });
+  Object.assign(out, await paasState(db, { uid, apps: reads("paas"), dbs: reads("dbaas"), hook: may("paas.deploy"), admin: admin && vSvc, domain: settings.paasDomain || process.env.PAAS_APPS_DOMAIN || "gereh.dev", siteUrl: (process.env.NEXT_PUBLIC_SITE_URL || "https://gereh.net").replace(/\/$/, "") }));
+  out.inquiry = await inquiryState(db, { uid: uidFor("inquiry"), admin: sees("inquiry:view") });
+  out.ai = await aiState(db, { uid: uidFor("ai"), admin: sees("ai:view") });
+  out.geo = await geoState(db, { uid: uidFor("geo"), admin: sees("geo:view") });
+  out.storage = await storageState(db, { uid: uidFor("storage"), admin: admin && vSvc });
   const locations = await getLocations(db);
   if (!admin) {
     out.locations = publicLocations(locations);

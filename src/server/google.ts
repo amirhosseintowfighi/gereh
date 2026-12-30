@@ -10,7 +10,7 @@ import { cookies } from "next/headers";
 import { SITE_URL } from "@/lib/seo";
 import { cookieCampaign } from "./campaigns";
 import type { DB } from "./db/client";
-import { otpCodes, users } from "./db/schema";
+import { aiKeys, apiTokens, assistantBotChats, notifyChannels, otpCodes, passkeys, pushSubscriptions, sessions, sshKeys, storageKeys, teamInvites, teamMembers, users } from "./db/schema";
 import { sendEmail } from "./messaging";
 import { getSettings } from "./state";
 import { AppError, randomSecret, rid } from "./util";
@@ -70,6 +70,29 @@ function claimsOf(idToken: string, nonce: string): GoogleClaims {
   return c;
 }
 
+/** connects an account whose email nobody proved to the Google account that does own the address, and takes away every way
+    in that existed before. An account that is protected or in use by programs or a team is not guessed about: nothing
+    changes, and its owner connects Google from the settings, signed in */
+async function claimUnverified(db: DB, u: typeof users.$inferSelect, sub: string) {
+  const inUse = await Promise.all([
+    db.$count(apiTokens, eq(apiTokens.userId, u.id)), db.$count(sshKeys, eq(sshKeys.userId, u.id)), db.$count(aiKeys, eq(aiKeys.userId, u.id)),
+    db.$count(storageKeys, eq(storageKeys.userId, u.id)), db.$count(teamMembers, eq(teamMembers.ownerId, u.id)),
+  ]);
+  if (u.googleSub || u.twofaSecret || inUse.some(Boolean))
+    throw new AppError("حسابی با این ایمیل هست که ایمیلش هنوز تأیید نشده است. با رمز وارد شوید و گوگل را از «تنظیمات حساب › امنیت» وصل کنید؛ اگر این حساب را شما نساخته‌اید، به پشتیبانی پیام دهید.", 409);
+  const user = await db.transaction(async (tx) => {
+    for (const x of [sessions, passkeys, notifyChannels, pushSubscriptions]) await tx.delete(x).where(eq(x.userId, u.id));
+    await tx.delete(assistantBotChats).where(eq(assistantBotChats.accountId, u.id));
+    await tx.delete(teamInvites).where(eq(teamInvites.ownerId, u.id));
+    await tx.delete(otpCodes).where(eq(otpCodes.phone, "reset:" + u.id));
+    const [row] = await tx.update(users).set({ googleSub: sub, passwordHash: null, emailVerifiedAt: new Date() }).where(eq(users.id, u.id)).returning();
+    return row;
+  });
+  await sendEmail(user.email, "حساب گره شما به گوگل وصل شد", "سلام،\nایمیل حساب گره شما با «ورود با گوگل» تأیید شد. چون این ایمیل پیش‌تر تأیید نشده بود، رمز قبلی، کلیدهای عبور، نشست‌ها و کانال‌های اعلان قبلی حساب برای امنیت شما حذف شدند.\nاگر رمز می‌خواهید، از «فراموشی رمز» در صفحه ورود رمز تازه بگیرید.")
+    .catch((e) => console.error("[google] claim notice", e));
+  return user;
+}
+
 /** the callback: checks the flow, exchanges the code, and finds, links or creates the account */
 export async function finishGoogle(db: DB, state: string, code: string) {
   const jar = await cookies();
@@ -95,13 +118,17 @@ export async function finishGoogle(db: DB, state: string, code: string) {
   const [byEmail] = await db.select().from(users).where(eq(sql`lower(${users.email})`, email)).limit(1);
   if (byEmail) {
     if (byEmail.googleSub && byEmail.googleSub !== c.sub) throw new AppError("حساب گره با این ایمیل به حساب گوگل دیگری وصل است.", 409);
+    // anyone can sign up with someone else's address and wait for its owner. Until one person has proved both the mailbox
+    // and the password, what was set up before belongs to whoever signed up, not to the owner of this mailbox.
+    // Staff accounts are made by staff, never by sign-up
+    if (!byEmail.emailVerifiedAt && byEmail.role !== "admin") return { user: await claimUnverified(db, byEmail, c.sub), next: flow.next, linked: true, created: false, reset: true };
     await db.update(users).set({ googleSub: c.sub }).where(eq(users.id, byEmail.id));
     return { user: { ...byEmail, googleSub: c.sub }, next: flow.next, linked: true, created: false };
   }
   if (!(await getSettings(db)).registration) throw new AppError("ثبت‌نام کاربران جدید موقتا بسته است.", 403);
   const name = (c.name || [c.given_name, c.family_name].filter(Boolean).join(" ") || email.split("@")[0]).trim().slice(0, 80);
   const [user] = await db.insert(users).values({
-    id: rid("u"), name, email, phone: "", passwordHash: null, googleSub: c.sub, referralCode: randomSecret(8, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"), campaignId: await cookieCampaign(db),
+    id: rid("u"), name, email, phone: "", passwordHash: null, googleSub: c.sub, emailVerifiedAt: new Date(), referralCode: randomSecret(8, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"), campaignId: await cookieCampaign(db),
     notifPrefs: { billing_email: true, billing_sms: true, service_email: true, service_sms: true, security_email: true, security_sms: true, news_email: false },
   }).returning();
   await sendEmail(email, "به گره خوش آمدید", "سلام " + name + "،\nحساب شما با گوگل در گره ساخته شد. برای خرید سرویس وارد پنل شوید: " + SITE_URL + "/panel\nبرای دریافت پیامک‌های سرویس، شماره موبایل را در تنظیمات حساب وارد کنید.");

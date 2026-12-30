@@ -32,6 +32,9 @@ export const users = pgTable("users", {
   campaignId: text("campaign_id"),
   /** the Google account (OpenID "sub") linked for «ورود با گوگل» */
   googleSub: text("google_sub"),
+  /** when one person proved both the mailbox and the account's own sign-in (account.emailVerify, a changed email, an
+      account Google made). null: whoever signed up with this address may not own it (google.ts) */
+  emailVerifiedAt: ts("email_verified_at"),
   createdAt: created(),
 }, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`), uniqueIndex("users_ref_uq").on(t.referralCode), index("users_phone_ix").on(t.phone),
   uniqueIndex("users_google_uq").on(t.googleSub).where(sql`${t.googleSub} is not null`)]);
@@ -213,6 +216,8 @@ export const payments = pgTable("payments", {
   refId: text("ref_id"),
   status: text("status", { enum: ["pending", "paid", "failed"] }).notNull().default("pending"),
   createdAt: created(), verifiedAt: ts("verified_at"),
+  /** the bank sent the customer back as paid but the gateway did not answer the verify call: pay.sweep asks again */
+  returnedAt: ts("returned_at"),
 }, (t) => [uniqueIndex("payments_authority_uq").on(t.gateway, t.authority)]);
 
 export const tickets = pgTable("tickets", {

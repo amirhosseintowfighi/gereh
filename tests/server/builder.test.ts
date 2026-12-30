@@ -207,7 +207,7 @@ describe("builder: deploy, auto-fix and maintenance", () => {
     expect(links).toEqual([expect.objectContaining({ envKey: "DATABASE_URL", dbId: v.dbId })]);
     expect(v.messages.at(-1)!.content).toContain("منتشر شد");
     const { paasState } = await import("@/server/paas/state");
-    const st = await paasState(await db(), { uid: "u1", admin: false, domain: "gereh.dev", siteUrl: "" });
+    const st = await paasState(await db(), { uid: "u1", apps: true, dbs: true, hook: true, admin: false, domain: "gereh.dev", siteUrl: "" });
     expect(st.paasApps.find((a) => a.id === app.id)?.builder).toBe(id);
     // a second deploy reuses the app
     await run(id, "بخش گالری نمونه‌کار اضافه کن");

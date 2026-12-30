@@ -44,7 +44,7 @@ export function UserAi() {
           </div>
           <div className="sm:text-end">
             <p className="text-xs text-white/75">موجودی کیف پول</p>
-            <p className="text-2xl sm:text-3xl font-black tabular mt-1">{fa(me?.balance ?? 0)} <span className="text-sm font-normal">تومان</span></p>
+            <p className="text-2xl sm:text-3xl font-black tabular mt-1">{me?.balanceHidden ? "—" : fa(me?.balance ?? 0)} <span className="text-sm font-normal">تومان</span></p>
             <p className="text-[11px] text-white/70 mt-1">مصرف امروز: {toman(a.stats.todaySpend)} · {fa(a.stats.todayCount)} درخواست</p>
             <Link href="/panel/billing" className="inline-flex items-center gap-1 text-xs mt-2 text-white/90 underline underline-offset-4"><Icon name="wallet" size={13} />افزایش موجودی</Link>
           </div>

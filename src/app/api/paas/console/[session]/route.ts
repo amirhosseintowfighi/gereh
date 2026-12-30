@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { context, needUser, teamAllows } from "@/server/ctx";
+import { needMember } from "@/server/account-extras";
+import { context, needUser } from "@/server/ctx";
 import { errorResponse } from "@/server/http";
 import { sessionOf } from "@/server/paas/console";
 
@@ -12,7 +13,7 @@ export async function GET(req: Request, { params }: RouteContext<"/api/paas/cons
     const { session } = await params;
     const ctx = await context();
     const uid = needUser(ctx).uid;
-    if (!teamAllows(ctx.auth?.teamRole, "paas.consoleOpen")) return NextResponse.json({ error: "نقش شما در این حساب اجازه این کار را ندارد." }, { status: 403 });
+    await needMember(ctx, "paas.consoleOpen");
     const s = sessionOf(session, uid);
     if (!s) return NextResponse.json({ error: "کنسول پیدا نشد." }, { status: 404 });
     const after = Number(req.headers.get("last-event-id") || new URL(req.url).searchParams.get("after") || 0);

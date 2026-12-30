@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
+import { needMember } from "@/server/account-extras";
 import { filesAt } from "@/server/builder/engine";
-import { context, needUser, teamAllows } from "@/server/ctx";
+import { context, needUser } from "@/server/ctx";
 import { builderProjects } from "@/server/db/schema";
 import { errorResponse } from "@/server/http";
 import { fail, logActivity } from "@/server/util";
@@ -13,7 +13,7 @@ export async function GET(req: Request, { params }: RouteContext<"/api/build/dow
     const { id } = await params;
     const ctx = await context();
     const a = needUser(ctx);
-    if (!teamAllows(ctx.auth?.teamRole, "builder.get")) return NextResponse.json({ error: "نقش شما در این حساب اجازه این کار را ندارد." }, { status: 403 });
+    await needMember(ctx, "builder.get");
     const [p] = await ctx.db.select().from(builderProjects).where(and(eq(builderProjects.id, id), eq(builderProjects.userId, a.uid)));
     if (!p) fail("پروژه پیدا نشد.", 404);
     const raw = new URL(req.url).searchParams.get("v");
