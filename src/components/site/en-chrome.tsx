@@ -11,7 +11,7 @@ export function EnHeader({ active }: { active?: string }) {
   return (
     <header className="px-3 sm:px-6 pt-3">
       <nav aria-label="Main" className="mx-auto max-w-6xl rounded-2xl px-3 sm:px-4 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 bg-white/[0.04] border border-white/[0.1] backdrop-blur-xl">
-        <Link href="/en" className="flex items-center gap-2.5 font-black text-lg" aria-label="Gereh Cloud home"><Logo size={32} decorative />Gereh<span className="text-white/50 font-medium text-sm">cloud</span></Link>
+        <Link href="/en" className="flex items-center gap-2.5 font-black text-lg" ><Logo size={32} decorative /><span>Gereh <span className="text-white/50 font-medium text-sm">cloud</span></span><span className="sr-only">home</span></Link>
         <ul className="flex flex-wrap items-center gap-1 text-sm order-3 sm:order-none w-full sm:w-auto">
           {EN_NAV.map(([href, label]) => (
             <li key={href}><Link href={href as never} aria-current={active === href ? "page" : undefined} className={"px-3 h-9 inline-flex items-center rounded-xl transition " + (active === href ? "bg-white/10 text-white font-bold" : "text-white/65 hover:text-white")}>{label}</Link></li>

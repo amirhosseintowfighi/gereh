@@ -379,12 +379,11 @@ export function StatCard({ icon, label, value, suffix, sub, tone, href }: { icon
   const long = (typeof value === "number" ? fa(value) : String(value)).length > 7;
   const inner = (
     <>
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="min-w-0">
-          <span className="block text-xs text-white/55 leading-5">{label}</span>
-          <div className="mt-1 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 min-w-0"><span className={(long ? "text-base min-[420px]:text-lg sm:text-2xl xl:text-[1.75rem]" : "text-lg sm:text-[1.75rem]") + " leading-tight font-black silver tabular [overflow-wrap:anywhere]"}>{typeof value === "number" ? <Num value={value} /> : value}</span>{suffix && <span className="text-[11px] sm:text-xs text-white/55">{suffix}</span>}</div>
-        </div>
-        <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl tile grid place-items-center shrink-0" aria-hidden="true"><Icon name={icon} size={16} /></span>
+      {/* on phones the amount spans the card's whole width, under the icon, so it stays on one line */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5">
+        <span className="block text-xs text-white/55 leading-5">{label}</span>
+        <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl tile grid place-items-center shrink-0 sm:row-span-2" aria-hidden="true"><Icon name={icon} size={16} /></span>
+        <div className="max-sm:col-span-2 mt-1 sm:mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 min-w-0"><span className={(long ? "text-base min-[420px]:text-lg sm:text-2xl xl:text-[1.75rem]" : "text-lg sm:text-[1.75rem]") + " leading-tight font-black silver tabular [overflow-wrap:anywhere]"}>{typeof value === "number" ? <Num value={value} /> : value}</span>{suffix && <span className="text-[11px] sm:text-xs text-white/55">{suffix}</span>}</div>
       </div>
       {sub && <div className={"text-[11px] mt-1.5 leading-5 " + (tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-white/55")}>{sub}</div>}
     </>
@@ -494,12 +493,13 @@ export function DataTable<T extends { id: string | number }>({ columns, rows, se
               <div className="font-bold min-w-0 [overflow-wrap:anywhere]">{head.render ? head.render(r) : String(rec(r)[head.key] ?? "")}</div>
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
                 {rest.map((c) => {
-                  const v = c.render ? c.render(r) : String(rec(r)[c.key] ?? "");
                   return c.label
-                    ? <div key={c.key} className="min-w-0"><dt className="text-[11px] text-white/50 mb-0.5">{c.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{v}</dd></div>
-                    : <div key={c.key} className="col-span-2 flex flex-wrap items-center gap-2 pt-1">{v}</div>;
+                    ? <div key={c.key} className="min-w-0"><dt className="text-[11px] text-white/50 mb-0.5">{c.label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{c.render ? c.render(r) : String(rec(r)[c.key] ?? "")}</dd></div>
+                    : null;
                 })}
               </dl>
+              {/* columns without a heading (row actions) are not a term with a description, so they stand after the list */}
+              {rest.filter((c) => !c.label).map((c) => <div key={c.key} className="flex flex-wrap items-center gap-2 pt-3.5">{c.render ? c.render(r) : String(rec(r)[c.key] ?? "")}</div>)}
             </li>
           );
         })}
@@ -513,7 +513,7 @@ export function DataTable<T extends { id: string | number }>({ columns, rows, se
                   <button type="button" onClick={() => setSort((s) => (s && s.key === c.key ? { key: c.key, dir: s.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 }))} className="inline-flex items-center gap-1 hover:text-white">
                     {c.label}<Icon name="arrow-down-up" size={12} className={sort?.key === c.key ? "text-white" : "opacity-40"} />
                   </button>
-                ) : c.label}
+                ) : c.label || <span className="sr-only">عملیات</span>}
               </th>
             ))}
           </tr></thead>

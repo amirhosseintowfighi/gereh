@@ -150,7 +150,7 @@ export function PaasCompare() {
       <div className={GLASS + " rounded-[1.75rem] overflow-hidden"}>
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="مقایسه">
           <table className="w-full text-sm">
-            <thead><tr className="text-xs text-start"><th className="p-4 text-white/55" /><th className="p-4 acc">گره اپ</th><th className="p-4"><Link href="/vps" className="hover:underline">سرور ابری</Link></th><th className="p-4"><Link href="/hosting" className="hover:underline">هاست</Link></th></tr></thead>
+            <thead><tr className="text-xs text-start"><td className="p-4" /><th className="p-4 acc">گره اپ</th><th className="p-4"><Link href="/vps" className="hover:underline">سرور ابری</Link></th><th className="p-4"><Link href="/hosting" className="hover:underline">هاست</Link></th></tr></thead>
             <tbody>{PAAS_COMPARE.map((r) => (
               <tr key={r.row} className="border-t border-white/[0.06]"><th scope="row" className="p-4 text-start font-normal text-white/60">{r.row}</th><td className="p-4 font-bold">{r.paas}</td><td className="p-4 text-white/75">{r.vps}</td><td className="p-4 text-white/75">{r.host}</td></tr>
             ))}</tbody>

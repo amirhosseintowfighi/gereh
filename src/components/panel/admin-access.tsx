@@ -45,19 +45,19 @@ export function AdminAccess() {
         </Card>
       </div>
       <Card title="ماتریس نقش‌ها و مجوزها" icon="table" pad="p-0">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="ماتریس نقش‌ها و مجوزها">
           <table className="w-full text-sm min-w-[760px]">
             <caption className="sr-only">برای هر بخش، سطح دسترسی هر نقش</caption>
             <thead><tr className="text-white/55 text-xs"><th scope="col" className="p-3 text-start">بخش</th>{STAFF_ROLES.map((r) => <th key={r} scope="col" className={"p-3 text-center " + (r === role ? "text-white" : "")}>{ROLE_LABEL[r]}</th>)}</tr></thead>
             <tbody className="divide-y divide-white/[0.06]">
               {AREAS.map((a) => (
                 <tr key={a}><th scope="row" className="p-3 text-start font-normal">{AREA_LABEL[a]}</th>
-                  {STAFF_ROLES.map((r) => { const c = cell(r, a); return <td key={r} className="p-3 text-center">{c === "manage" ? <Badge tone="violet">مدیریت</Badge> : c === "view" ? <Badge>مشاهده</Badge> : <span className="text-white/30" aria-label="بدون دسترسی">—</span>}</td>; })}
+                  {STAFF_ROLES.map((r) => { const c = cell(r, a); return <td key={r} className="p-3 text-center">{c === "manage" ? <Badge tone="violet">مدیریت</Badge> : c === "view" ? <Badge>مشاهده</Badge> : <span className="text-white/30" role="img" aria-label="بدون دسترسی">—</span>}</td>; })}
                 </tr>
               ))}
               {SPECIAL.map((p) => (
                 <tr key={p}><th scope="row" className="p-3 text-start font-normal">{SPECIAL_LABEL[p]} <span className="text-[11px] text-white/45">(مجوز ویژه)</span></th>
-                  {STAFF_ROLES.map((r) => <td key={r} className="p-3 text-center">{can(r, p) ? <span aria-label="دارد"><Icon name="check" size={16} className="inline text-emerald-300" /></span> : <span className="text-white/30" aria-label="ندارد">—</span>}</td>)}
+                  {STAFF_ROLES.map((r) => <td key={r} className="p-3 text-center">{can(r, p) ? <span role="img" aria-label="دارد"><Icon name="check" size={16} className="inline text-emerald-300" /></span> : <span className="text-white/30" role="img" aria-label="ندارد">—</span>}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -157,7 +157,7 @@ export function AdminAuditLog() {
       <Card pad="p-0">
         {!data && !err ? <div className="p-8 text-center text-white/55" aria-busy="true"><Icon name="loader-circle" size={22} className="inline animate-spin" /> در حال بارگذاری</div>
           : data && data.rows.length === 0 ? <Empty icon="scroll-text" title="رویدادی با این فیلترها نیست" />
-          : data && <div className="overflow-x-auto"><table className="w-full text-sm min-w-[720px]">
+          : data && <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="گزارش فعالیت"><table className="w-full text-sm min-w-[720px]">
             <thead><tr className="text-xs text-white/55"><th className="p-3 text-start">زمان</th><th className="p-3 text-start">مدیر</th><th className="p-3 text-start">اقدام</th><th className="p-3 text-start">هدف</th><th className="p-3 text-start">دلیل</th><th className="p-3 text-start">نتیجه</th></tr></thead>
             <tbody className="divide-y divide-white/[0.06]">{data.rows.map((r) => (
               <tr key={r.id} className="hover:bg-white/[0.03] cursor-pointer" onClick={() => setOpen(r)}>

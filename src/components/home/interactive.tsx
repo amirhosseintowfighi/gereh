@@ -14,11 +14,11 @@ import { Num, Switch, Tabs, prefersReducedMotion, useInView, useTween } from "..
 
 /* ================= domain input ================= */
 const PLACEHOLDERS = ["mybrand.ir", "cafe-online.com", "studio.io", "shop.cloud", "startup.dev"];
-export function DomainInput({ value, onChange, onSearch, loading = false, big = true }: { value: string; onChange: (v: string) => void; onSearch: () => void; loading?: boolean; big?: boolean }) {
+export function DomainInput({ value, onChange, onSearch, loading = false, big = true, label = "جست‌وجوی دامنه" }: { value: string; onChange: (v: string) => void; onSearch: () => void; loading?: boolean; big?: boolean; label?: string }) {
   const [ph, setPh] = useState(0);
   useEffect(() => { if (value) return; const t = setInterval(() => setPh((p) => (p + 1) % PLACEHOLDERS.length), 2200); return () => clearInterval(t); }, [value]);
   return (
-    <form role="search" onSubmit={(e) => { e.preventDefault(); onSearch(); }}
+    <form role="search" aria-label={label} onSubmit={(e) => { e.preventDefault(); onSearch(); }}
       className="flex items-center gap-2 rounded-2xl bg-black/20 border border-white/15 p-1.5 focus-within:border-white/40 focus-within:bg-black/25 transition">
       <span className="hidden sm:grid w-10 place-items-center text-white/50"><Icon name="globe" size={20} /></span>
       <input type="text" value={value} onChange={(e) => onChange(e.target.value)} dir="ltr" placeholder={PLACEHOLDERS[ph]} aria-label="نام دامنه" autoCapitalize="none" autoCorrect="off" spellCheck={false}
@@ -132,7 +132,7 @@ export function QuickStart() {
         <div className="p-2 sm:p-3 pt-4" role="tabpanel">
           {tab === "domain" && (
             <div key="d" className="fade-in">
-              <DomainInput value={q} onChange={setQ} onSearch={() => searchDomain(q)} />
+              <DomainInput value={q} onChange={setQ} onSearch={() => searchDomain(q)} label="ثبت دامنه" />
               <div className="mt-3 flex flex-wrap gap-2 justify-center">
                 {[".ir", ".com", ".io", ".cloud", ".dev"].map((t) => {
                   const d = TLDS.find((x) => x.tld === t)!;
