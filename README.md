@@ -39,12 +39,12 @@ To configure manually instead, copy `.env.example` to `.env` and set at least `D
 ## Architecture
 
 ```
-src/app/(site)          public pages (fa): home, vps, hosting, domains (+ /domains/[tld]), about, contact,
+src/app/(fa)/(site)     public pages (fa): home, vps, hosting, domains (+ /domains/[tld]), about, contact,
                         status, kb (+ articles), docs/api, blog (+ posts, tags, rss.xml), compare, legal pages
-src/app/(en)/en         English public site (lang=en, dir=ltr, hreflang pairs with the Persian pages)
-src/app/(auth)          /auth: password, SMS OTP, 2FA, registration, password reset
-src/app/panel           customer panel: servers, hosting, domains/DNS, billing, tickets, keys/API, affiliate, account/team
-src/app/admin           staff panel: users, services, billing, reports, tickets, live chat, products, infra, status,
+src/app/(en)/en         English public site; its own root layout (<html lang="en" dir="ltr">), hreflang pairs with the Persian pages
+src/app/(fa)/(auth)     /auth: password, SMS OTP, 2FA, registration, password reset
+src/app/(fa)/panel      customer panel: servers, hosting, domains/DNS, billing, tickets, keys/API, affiliate, account/team
+src/app/(fa)/admin      staff panel: users, services, billing, reports, tickets, live chat, products, infra, status,
                         Virtualizor, coupons, announcements, blog, audit, settings
 src/app/api             rpc/[method], state, pay/callback, kyc, chat, admin/reports, v1 (public REST), test (e2e only)
 src/server              backend (server-only): db/, rpc/, worker/, auth, providers, payments, messaging, reports …

@@ -99,6 +99,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppCtx.Provider value={ctx}>
       {children}
+      {/* Persian on every page, the English ones included */}
+      <div lang="fa" dir="rtl">
       {palette && <Palette onClose={() => setPalette(false)} onCart={() => setCartOpen(true)} />}
       {cartOpen && <CartDrawer cart={cart} onClose={() => setCartOpen(false)} />}
       <Modal open={!!ask} onClose={() => answer(false)} title={ask?.opts.title || "تأیید"} icon={ask?.opts.danger ? "circle-alert" : "circle-check"} danger={!!ask?.opts.danger}
@@ -125,6 +127,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           <span className="w-8 h-8 rounded-xl acc-bg grid place-items-center shrink-0"><Icon name={toast.icon} size={16} className={toast.icon === "loader-circle" ? "animate-spin" : ""} /></span>{toast.msg}<ToastExplain msg={toast.msg} />
         </div>
       )}
+      </div>
     </AppCtx.Provider>
   );
 }
