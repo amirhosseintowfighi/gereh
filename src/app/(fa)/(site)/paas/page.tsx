@@ -13,7 +13,7 @@ import { publicPlans } from "@/server/paas/public";
 export const dynamic = "force-dynamic";
 
 const TITLE = "گره اپ: پلتفرم استقرار اپلیکیشن (PaaS)";
-const DESC = "اپ Node.js، Next.js، Python، Django، Laravel، Go، Java و Docker را از Git یا ZIP در چند دقیقه مستقر کنید؛ با SSL خودکار، دامنه اختصاصی، پایگاه داده مدیریت‌شده، مقیاس خودکار و پرداخت ساعتی در دیتاسنتر تهران.";
+const DESC = "اپ Node.js، Python، Laravel، Go، Java و Docker را از Git یا ZIP در چند دقیقه مستقر کنید؛ با SSL خودکار، پایگاه داده مدیریت‌شده، مقیاس خودکار و پرداخت ساعتی.";
 export const metadata = pageMeta({ title: TITLE, description: DESC, path: "/paas", en: "/en/paas" });
 
 export default async function PaasPage() {

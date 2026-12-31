@@ -9,7 +9,7 @@ import { publicInquiry } from "@/server/inquiry/public";
 
 export const dynamic = "force-dynamic";
 const TITLE = "مستندات API استعلام";
-const DESC = "راهنمای کامل API استعلام گره: احراز هویت با کلید و رمز، sandbox رایگان، قالب پاسخ، کدهای خطا، هزینه و ورودی و خروجی هر سرویس با نمونه cURL، PHP، Python و Node.js.";
+const DESC = "راهنمای API استعلام گره: احراز هویت با کلید و رمز، sandbox رایگان، قالب پاسخ، کدهای خطا، هزینه و ورودی و خروجی هر سرویس با نمونه cURL، PHP، Python و Node.js.";
 export const metadata = pageMeta({ title: TITLE, description: DESC, path: "/docs/inquiry" });
 
 export default async function Page() {

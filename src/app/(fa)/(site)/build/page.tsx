@@ -7,7 +7,7 @@ import { BUILDER } from "@/lib/builder";
 import { breadcrumbLd, faqLd, pageMeta } from "@/lib/seo";
 
 const TITLE = BUILDER.name + ": " + BUILDER.tagline;
-const DESC = "ایده سایت یا اپ را به فارسی بنویسید؛ هوش مصنوعی کد را می‌نویسد، پیش‌نمایش زنده می‌دهد، با یک کلیک روی زیرساخت گره منتشر می‌کند، خطای بیلد را خودش رفع می‌کند و اپ را پس از انتشار نگه می‌دارد.";
+const DESC = "ایده سایت یا اپ را به فارسی بنویسید؛ هوش مصنوعی کد را می‌نویسد، پیش‌نمایش زنده می‌دهد، با یک کلیک روی گره منتشر می‌کند و خطای بیلد را خودش رفع می‌کند.";
 export const metadata = pageMeta({ title: TITLE, description: DESC, path: "/build" });
 
 const FAQ: [string, string][] = [

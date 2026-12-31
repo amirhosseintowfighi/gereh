@@ -7,7 +7,7 @@ import { HOSTING, LOCS, TLDS, VPS } from "@/lib/catalog";
 import { BTN_G, BTN_P, GLASS, GLASS_SOFT } from "@/lib/cls";
 import { ORG_ID, pageMetaEn, SITE_URL } from "@/lib/seo";
 
-export const metadata = pageMetaEn({ title: "Cloud servers, web hosting and domains in Iran", description: "Gereh Cloud runs NVMe cloud servers, dedicated servers, web hosting and domain registration from Tehran, Isfahan, Frankfurt and Amsterdam, with Rial payments and 24/7 support.", path: "/en", fa: "/" });
+export const metadata = pageMetaEn({ title: "Cloud servers, web hosting and domains in Iran", description: "NVMe cloud servers, dedicated servers, web hosting and domains from Tehran, Isfahan, Frankfurt and Amsterdam, with Rial payments and 24/7 support.", path: "/en", fa: "/" });
 
 const min = (xs: { price: number }[]) => Math.min(...xs.map((x) => x.price));
 const PRODUCTS = [

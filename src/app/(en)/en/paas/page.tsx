@@ -10,7 +10,7 @@ import { ORG_ID, pageMetaEn, SITE_URL } from "@/lib/seo";
 import { publicPlans } from "@/server/paas/public";
 
 export const dynamic = "force-dynamic";
-export const metadata = pageMetaEn({ title: "Gereh Apps: deploy apps without managing servers (PaaS)", description: "Deploy Node.js, Next.js, Python, Django, Laravel, Go, Java and Docker apps from Git or a ZIP in minutes, with automatic SSL, custom domains, managed PostgreSQL, MySQL, MongoDB and Redis, autoscaling and hourly billing in Tehran.", path: "/en/paas", fa: "/paas" });
+export const metadata = pageMetaEn({ title: "Gereh Apps: deploy without servers (PaaS)", description: "Deploy Node.js, Python, PHP, Go, Java and Docker apps from Git or a ZIP, with automatic SSL, managed databases, autoscaling and hourly billing in Tehran.", path: "/en/paas", fa: "/paas" });
 
 const FEATURES: [string, string, string][] = [
   ["code-xml", "Deploy on git push", "Connect GitHub, GitLab or Gitea; every push to your branch builds and rolls out with zero downtime."],

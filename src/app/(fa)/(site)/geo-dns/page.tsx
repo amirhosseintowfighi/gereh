@@ -12,7 +12,7 @@ import { breadcrumbLd, faqLd, offerLd, pageMeta } from "@/lib/seo";
 import { publicGeoPlans } from "@/server/geo/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "Geo DNS گره: بازدیدکننده ایرانی به سرور ایران، گوگل و کاربران خارج به سرور خارج. در قطعی اینترنت بین‌الملل سایت از گوگل حذف نمی‌شود و رتبه حفظ می‌شود. سوییچ خودکار و همگام‌سازی فایل و پایگاه داده.";
+const DESC = "بازدیدکننده ایرانی به سرور ایران و گوگل به سرور خارج: سایت در قطعی اینترنت بین‌الملل از گوگل حذف نمی‌شود. با سوییچ خودکار و همگام‌سازی فایل و پایگاه داده.";
 export const metadata = pageMeta({ title: "Geo DNS: حفظ رتبه گوگل در قطعی اینترنت", description: DESC, path: "/geo-dns" });
 
 function Flow() {

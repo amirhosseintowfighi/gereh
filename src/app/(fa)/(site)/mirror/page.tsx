@@ -10,7 +10,7 @@ import { MIRROR_ECOSYSTEMS, MIRROR_GROUPS } from "@/lib/mirror";
 import { breadcrumbLd, faqLd, pageMeta, SITE_URL } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-const DESC = "میرور رایگان npm، PyPI، Composer، crates.io، Docker Hub، GHCR، Quay، Ubuntu، Debian، Fedora، Rocky، AlmaLinux، Arch و Alpine در ایران: نصب بسته‌ها و بیلد پروژه‌ها حتی در اختلال اینترنت بین‌الملل.";
+const DESC = "میرور رایگان npm، PyPI، Composer، crates.io، Docker Hub، Ubuntu، Debian و چند مخزن دیگر در ایران: نصب بسته‌ها و بیلد حتی در اختلال اینترنت بین‌الملل.";
 export const metadata = pageMeta({ title: "میرور مخازن npm، PyPI و Docker در ایران", description: DESC, path: "/mirror" });
 
 const FAQ: [string, string][] = [

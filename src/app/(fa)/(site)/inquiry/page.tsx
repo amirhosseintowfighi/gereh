@@ -12,7 +12,7 @@ import { breadcrumbLd, faqLd, offerLd, pageMeta } from "@/lib/seo";
 import { publicInquiry } from "@/server/inquiry/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "API استعلام ثبت احوال، شاهکار، کارت و شبا، تبدیل کارت به شبا، کد پستی، اشخاص حقوقی و چک صیادی. بدون هزینه ماهانه؛ فقط به ازای هر استعلام موفق پرداخت کنید. محیط آزمایشی رایگان و مستندات کامل.";
+const DESC = "API استعلام ثبت احوال، شاهکار، کارت و شبا، کد پستی، اشخاص حقوقی و چک صیادی. بدون هزینه ماهانه؛ پرداخت فقط برای هر استعلام موفق، با محیط آزمایشی رایگان.";
 export const metadata = pageMeta({ title: "API استعلام هویتی و بانکی (احراز هویت KYC)", description: DESC, path: "/inquiry" });
 
 export default async function InquiryPage() {

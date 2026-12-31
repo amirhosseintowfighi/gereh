@@ -9,7 +9,7 @@ import { BTN_G, BTN_P, GLASS_SOFT } from "@/lib/cls";
 import { breadcrumbLd, faqLd, pageMeta } from "@/lib/seo";
 
 const TITLE = "خدمات دواپس برای شرکت‌ها و استارتاپ‌ها";
-const DESC = "تیم دواپس گره زیرساخت شما را می‌سازد و نگه می‌دارد: CI/CD، کوبرنتیز، Terraform، مانیتورینگ، امنیت، مهاجرت و پشتیبانی شبانه‌روزی با SLA؛ روی هر زیرساختی، با قرارداد ماهانه یا پروژه‌ای.";
+const DESC = "تیم دواپس گره زیرساخت شما را می‌سازد و نگه می‌دارد: CI/CD، کوبرنتیز، Terraform، مانیتورینگ، امنیت و مهاجرت؛ با SLA و قرارداد ماهانه یا پروژه‌ای.";
 export const metadata = pageMeta({ title: TITLE, description: DESC, path: "/devops", en: "/en/devops" });
 
 const PAINS: [string, string][] = [

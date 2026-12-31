@@ -15,7 +15,7 @@ import { faqLd, pageMeta } from "@/lib/seo";
 
 const meta = pageMeta({
   title: "گره | سرور ابری، هاست، PaaS و Geo DNS",
-  description: "سرور ابری NVMe با آماده‌سازی زیر یک دقیقه، سرور اختصاصی، هاست وب، دامنه، استقرار اپ از Git (PaaS)، Geo DNS برای حفظ رتبه گوگل در قطعی اینترنت و API استعلام هویتی و بانکی؛ همه با یک حساب.",
+  description: "سرور ابری NVMe با آماده‌سازی زیر یک دقیقه، سرور اختصاصی، هاست، دامنه، استقرار اپ از Git، Geo DNS و API استعلام هویتی و بانکی؛ همه با یک حساب.",
   path: "/", en: "/en",
 });
 // absolute so the "%s | گره" template doesn't repeat the brand

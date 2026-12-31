@@ -7,7 +7,7 @@ import { BTN_G, BTN_P, GLASS_SOFT } from "@/lib/cls";
 import { breadcrumbLd, ORG_ID, pageMeta, SITE_URL } from "@/lib/seo";
 
 const TITLE = "مستندات گره اپ";
-const DESC = "راهنمای کامل استقرار اپ روی گره اپ: Git و Webhook، ZIP، Docker و Compose، بیلد خودکار، متغیرهای محیطی، پایگاه داده، دامنه و SSL، مقیاس، CLI، GitHub Actions، API و محدودیت‌ها.";
+const DESC = "راهنمای استقرار اپ روی گره اپ: Git و Webhook، ZIP، Docker و Compose، متغیرهای محیطی، پایگاه داده، دامنه و SSL، مقیاس، CLI، GitHub Actions و محدودیت‌ها.";
 export const metadata = pageMeta({ title: TITLE, description: DESC, path: "/docs/paas" });
 
 export default function PaasDocsPage() {

@@ -21,19 +21,20 @@ const PAGES: [path: string, priority: number, freq: MetadataRoute.Sitemap[number
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const lastModified = new Date(process.env.BUILD_TIME || Date.now());
+  // lastModified only where the content has a real date (guides, posts): search engines ignore the field on a site
+  // whose pages all claim to have changed the moment the sitemap was read
   const posts = await publishedPosts(await db(), 1000).catch((e) => { console.error("[sitemap] posts", e); return []; });
   return [
     ...PAGES.map(([p, priority, changeFrequency]) => {
       const en = EN_PAGES.find(([, fa]) => fa === p)?.[0];
-      return { url: SITE_URL + p, lastModified, changeFrequency, priority, ...(en ? { alternates: { languages: { "fa-IR": SITE_URL + p, en: SITE_URL + en } } } : {}) };
+      return { url: SITE_URL + p, changeFrequency, priority, ...(en ? { alternates: { languages: { "fa-IR": SITE_URL + p, en: SITE_URL + en } } } : {}) };
     }),
-    ...EN_PAGES.map(([en, fa]) => ({ url: SITE_URL + en, lastModified, changeFrequency: "monthly" as const, priority: 0.5, alternates: { languages: { "fa-IR": SITE_URL + fa, en: SITE_URL + en } } })),
-    ...DOCS.filter((d) => GUIDES[d.slug]).map((d) => ({ url: SITE_URL + "/docs/" + d.slug, lastModified, changeFrequency: "monthly" as const, priority: 0.6 })),
+    ...EN_PAGES.map(([en, fa]) => ({ url: SITE_URL + en, changeFrequency: "monthly" as const, priority: 0.5, alternates: { languages: { "fa-IR": SITE_URL + fa, en: SITE_URL + en } } })),
+    ...DOCS.filter((d) => GUIDES[d.slug]).map((d) => ({ url: SITE_URL + "/docs/" + d.slug, changeFrequency: "monthly" as const, priority: 0.6 })),
     ...KB.map((a) => ({ url: SITE_URL + "/kb/" + a.slug, lastModified: new Date(a.updated), changeFrequency: "monthly" as const, priority: 0.5 })),
-    ...DEVOPS_SERVICES.map((s) => ({ url: SITE_URL + "/devops/" + s.slug, lastModified, changeFrequency: "monthly" as const, priority: 0.7 })),
-    ...STACK_GUIDES.map((g) => ({ url: SITE_URL + "/paas/" + g.slug, lastModified, changeFrequency: "monthly" as const, priority: 0.7 })),
-    ...TLDS.map((t) => ({ url: SITE_URL + "/domains/" + tldSlug(t.tld), lastModified, changeFrequency: "monthly" as const, priority: 0.6 })),
+    ...DEVOPS_SERVICES.map((s) => ({ url: SITE_URL + "/devops/" + s.slug, changeFrequency: "monthly" as const, priority: 0.7 })),
+    ...STACK_GUIDES.map((g) => ({ url: SITE_URL + "/paas/" + g.slug, changeFrequency: "monthly" as const, priority: 0.7 })),
+    ...TLDS.map((t) => ({ url: SITE_URL + "/domains/" + tldSlug(t.tld), changeFrequency: "monthly" as const, priority: 0.6 })),
     ...posts.map((p) => ({ url: SITE_URL + "/blog/" + encodeURIComponent(p.slug), lastModified: p.updatedAt, changeFrequency: "monthly" as const, priority: 0.6 })),
   ];
 }

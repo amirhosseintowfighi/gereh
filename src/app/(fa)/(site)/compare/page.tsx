@@ -7,7 +7,7 @@ import { breadcrumbLd, faqLd, pageMeta } from "@/lib/seo";
 
 export const metadata = pageMeta({
   title: "مقایسه گره با هاستینگ سنتی و ابرهای خارجی",
-  description: "گره را با سرویس‌دهنده‌های سنتی هاست ایرانی و ابرهای خارجی مقایسه کنید: دیسک NVMe، پرداخت ریالی، صورتحساب ساعتی، API و Terraform، دیتاسنتر داخل ایران و پشتیبانی فارسی.",
+  description: "مقایسه گره با هاست‌های سنتی ایرانی و ابرهای خارجی: دیسک NVMe، پرداخت ریالی، صورتحساب ساعتی، API و Terraform، دیتاسنتر داخل ایران و پشتیبانی فارسی.",
   path: "/compare",
 });
 

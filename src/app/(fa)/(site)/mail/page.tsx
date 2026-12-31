@@ -9,7 +9,7 @@ import { breadcrumbLd, offerLd, pageMeta } from "@/lib/seo";
 import { publicMailPlans } from "@/server/mail/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "سرویس ایمیل گره: ارسال ایمیل تراکنشی با API و SMTP، صندوق ایمیل روی دامنه خودتان، DKIM و SPF و DMARC خودکار، گزارش تحویل و آمار ۹۰ روزه. پرداخت ساعتی از کیف پول.";
+const DESC = "ارسال ایمیل تراکنشی با API و SMTP و صندوق ایمیل روی دامنه خودتان؛ با DKIM، SPF و DMARC خودکار، گزارش تحویل و آمار ۹۰ روزه. پرداخت ساعتی از کیف پول.";
 export const metadata = pageMeta({ title: "سرویس ایمیل: ایمیل تراکنشی و صندوق ایمیل سازمانی", description: DESC, path: "/mail" });
 
 const FEATURES: [string, string, string][] = [

@@ -9,7 +9,7 @@ import { publicAi } from "@/server/ai/public";
 
 export const dynamic = "force-dynamic";
 const TITLE = "مستندات API هوش مصنوعی";
-const DESC = "راهنمای کامل API هوش مصنوعی گره بر پایه OpenRouter: ساخت کلید، شناسه مدل‌ها، قیمت تومانی، اتصال Claude Code، Codex، Cursor، Cline و SDKهای OpenAI، Anthropic و Gemini، استریم، ابزار، تصویر، صوت و کدهای خطا.";
+const DESC = "راهنمای API هوش مصنوعی گره: ساخت کلید، شناسه مدل‌ها، قیمت تومانی، اتصال Claude Code، Codex و Cursor و SDKهای OpenAI و Anthropic، استریم، ابزار و کدهای خطا.";
 export const metadata = pageMeta({ title: TITLE, description: DESC, path: "/docs/ai-api" });
 
 export default async function Page() {

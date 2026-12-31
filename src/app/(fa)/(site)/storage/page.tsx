@@ -10,7 +10,7 @@ import { breadcrumbLd, faqLd, offerLd, pageMeta } from "@/lib/seo";
 import { publicStoragePlans } from "@/server/storage/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "فضای ذخیره‌سازی ابری گره: سازگار با S3 برای فایل‌ها، تصاویر، بکاپ و استاتیک سایت. دیتاسنتر داخل ایران، پرداخت ساعتی، ترافیک رایگان، کلید دسترسی محدود به هر باکت و دامنه اختصاصی.";
+const DESC = "فضای ذخیره‌سازی ابری سازگار با S3 برای فایل‌ها، تصاویر، بکاپ و استاتیک سایت. دیتاسنتر داخل ایران، پرداخت ساعتی، ترافیک رایگان، کلید محدود و دامنه اختصاصی.";
 export const metadata = pageMeta({ title: "فضای ذخیره‌سازی ابری سازگار با S3", description: DESC, path: "/storage" });
 
 const FEATURES: [string, string, string][] = [

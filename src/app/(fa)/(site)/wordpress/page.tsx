@@ -11,7 +11,7 @@ import { WP_PLANS, wpMonthly } from "@/lib/wordpress";
 import { publicPlans } from "@/server/paas/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "هاست وردپرس مدیریت‌شده روی زیرساخت ابری: منابع اختصاصی، پایگاه داده جدا با پشتیبان روزانه، SSL رایگان، کش لبه و انتقال رایگان از cPanel. بسته‌های اکو و توربو با پرداخت ساعتی.";
+const DESC = "وردپرس مدیریت‌شده روی زیرساخت ابری: منابع اختصاصی، پایگاه داده جدا با پشتیبان روزانه، SSL رایگان، کش لبه، انتقال رایگان از cPanel و پرداخت ساعتی.";
 export const metadata = pageMeta({ title: "وردپرس مدیریت‌شده (اکو و توربو) با انتقال رایگان از cPanel", description: DESC, path: "/wordpress" });
 
 const FAQ: [string, string][] = [
