@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LEGAL, LEGAL_DOCS } from "@/content/legal";
 import { GLASS } from "@/lib/cls";
 import { ADDRESS_EN, COMPANY, TEL } from "@/content/company";
 import { EMAIL } from "@/lib/seo";
@@ -50,6 +51,7 @@ export function EnFooter() {
         </div>
         <div className="sm:col-span-3 border-t border-white/[0.08] pt-5 flex flex-col sm:flex-row justify-between gap-2 text-xs text-white/55">
           <span>© 2026 Gereh. Part of the Virgule family.</span>
+          <span className="flex flex-wrap gap-x-4 gap-y-1">{LEGAL_DOCS.map((k) => <Link key={k} href={LEGAL.en[k].path as never} className="hover:text-white">{LEGAL.en[k].title}</Link>)}</span>
           <span>Designed and built by <VirguleLink /></span>
         </div>
       </div>
