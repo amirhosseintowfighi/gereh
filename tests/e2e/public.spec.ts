@@ -130,7 +130,7 @@ test("security headers are set", async ({ request }) => {
   expect(h["x-powered-by"]).toBeUndefined();
 });
 
-for (const path of ["/en", "/en/vps", "/en/hosting", "/en/domains", "/en/about", "/en/devops", "/en/paas"]) {
+for (const path of ["/en", "/en/vps", "/en/hosting", "/en/domains", "/en/about", "/en/devops", "/en/paas", "/en/terms", "/en/privacy", "/en/sla"]) {
   test(`English page ${path}: LTR, hreflang pair, no errors, accessible`, async ({ page }) => {
     const errors = watchErrors(page);
     expect((await page.goto(path))?.status()).toBe(200);

@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { LEGAL, LEGAL_DOCS } from "@/content/legal";
 import { GLASS } from "@/lib/cls";
+import { ADDRESS_EN, COMPANY, TEL } from "@/content/company";
 import { EMAIL } from "@/lib/seo";
 import { Logo, VirguleLink } from "../brand";
 import { Icon } from "../icon";
@@ -42,12 +44,14 @@ export function EnFooter() {
           <h2 className="font-extrabold mb-3">Contact</h2>
           <ul className="space-y-2 text-white/60">
             <li><a href={"mailto:" + EMAIL} className="hover:text-white">{EMAIL}</a></li>
-            <li>Valiasr St, Tehran, Iran</li>
+            {COMPANY.phone && <li><a href={TEL} className="hover:text-white">{COMPANY.phone}</a></li>}
+            <li>{ADDRESS_EN}</li>
             <li>24/7 support in Persian and English</li>
           </ul>
         </div>
         <div className="sm:col-span-3 border-t border-white/[0.08] pt-5 flex flex-col sm:flex-row justify-between gap-2 text-xs text-white/55">
           <span>© 2026 Gereh. Part of the Virgule family.</span>
+          <span className="flex flex-wrap gap-x-4 gap-y-1">{LEGAL_DOCS.map((k) => <Link key={k} href={LEGAL.en[k].path as never} className="hover:text-white">{LEGAL.en[k].title}</Link>)}</span>
           <span>Designed and built by <VirguleLink /></span>
         </div>
       </div>

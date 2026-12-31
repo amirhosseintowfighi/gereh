@@ -5,12 +5,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BTN_D, BTN_G, BTN_MD, BTN_SM } from "@/lib/cls";
 import { fa } from "@/lib/format";
+import { adminDetailApi } from "@/lib/admin-detail-api";
 import { api, useDB } from "@/lib/store";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
 import { Badge, Card, Empty, StatusBadge } from "../ui";
 import { AsyncButton, Modal, PageTitle } from "../ui-client";
 import { useCan } from "./admin-access";
+import { useLive } from "./server-table";
+import { Loading } from "./vps-extras";
 
 type Docs = Awaited<ReturnType<typeof api.admin.kycDocs>>;
 const kb = (n: number) => (n >= 1024 * 1024 ? fa(n / 1024 / 1024, 1) + " مگابایت" : fa(Math.max(1, Math.round(n / 1024))) + " کیلوبایت");
@@ -32,7 +35,7 @@ export function KycReview({ uid, name, onDone }: { uid: string; name: string; on
   const decide = can("users:manage") && docs.kyc !== "verified";
   return (
     <div>
-      {docs.files.length === 0 ? <Empty icon="file" title="مدرکی بارگذاری نشده" text="مشتری هنوز مدرکی نفرستاده است، یا فایل‌ها در این سرور نیستند (KYC_DIR)." /> : (
+      {docs.files.length === 0 ? <Empty icon="file" title="مدرکی بارگذاری نشده" text="مشتری هنوز مدرکی نفرستاده، مدت نگهداری آن تمام شده، یا فایل‌ها در این سرور نیستند (KYC_DIR)." /> : (
         <ul className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {docs.files.map((f, i) => (
             <li key={f.name}>
@@ -80,13 +83,17 @@ export function KycReview({ uid, name, onDone }: { uid: string; name: string; on
 export function AdminKyc() {
   const db = useDB();
   const can = useCan();
-  const pending = db.users.filter((u) => u.role === "user" && u.kyc === "pending");
+  const pii = can("users:pii");
+  const queue = useLive("kyc", () => (pii ? adminDetailApi.kycQueue() : Promise.resolve([])));
+  const pending = queue.data ?? [];
   const [sel, setSel] = useState<string | null>(null);
   const current = pending.find((u) => u.id === sel) ?? pending[0];
   return (
     <div>
-      <PageTitle title="احراز هویت" sub={pending.length ? fa(pending.length) + " مشتری منتظر بررسی مدرک" : "مدرکی منتظر بررسی نیست."} />
-      {!can("users:pii") ? <Empty icon="lock" title="نقش شما مدارک هویتی را نمی‌بیند" text="دیدن مدارک به دسترسی «دیدن ایمیل و شماره تماس مشتری» نیاز دارد." />
+      <PageTitle title="احراز هویت" sub={db.totals.pendingKyc ? fa(db.totals.pendingKyc) + " مشتری منتظر بررسی مدرک" : "مدرکی منتظر بررسی نیست."} />
+      {!pii ? <Empty icon="lock" title="نقش شما مدارک هویتی را نمی‌بیند" text="دیدن مدارک به دسترسی «دیدن ایمیل و شماره تماس مشتری» نیاز دارد." />
+        : queue.error ? <Empty icon="circle-alert" title="بارگذاری نشد" text={queue.error} />
+        : !queue.data ? <Loading />
         : pending.length === 0 ? <Empty icon="badge-check" title="همه بررسی شده‌اند" text="وقتی مشتری‌ای مدرک بفرستد، اینجا و در منو با عدد نشان داده می‌شود." />
         : (
           <div className="grid lg:grid-cols-[300px_1fr] gap-4 items-start">

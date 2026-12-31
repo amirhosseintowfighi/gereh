@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { COMPANY } from "@/content/company";
 
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://gereh.net").replace(/\/$/, "");
 export const SITE_NAME = "گره";
 export const SITE_DESC = "سرور ابری با دیسک NVMe، سرور اختصاصی، هاست وب پرسرعت و ثبت دامنه .ir و بین‌المللی. آماده‌سازی سرور در کمتر از یک دقیقه، آپتایم ۹۹٫۹٪ و پشتیبانی فنی شبانه‌روزی.";
-export const EMAIL = "hello@gereh.net";
+export const EMAIL = COMPANY.email;
 
 /** Per-page metadata with canonical URL + OG/Twitter that inherit the site defaults. */
 export function pageMeta({ title, description, path, en }: { title: string; description: string; path: string; en?: string }): Metadata {
@@ -25,7 +26,8 @@ export const orgLd = {
   url: SITE_URL,
   logo: SITE_URL + "/icon-512.png",
   email: EMAIL,
-  address: { "@type": "PostalAddress", streetAddress: "خیابان ولیعصر", addressLocality: "تهران", addressCountry: "IR" },
+  ...(COMPANY.phone ? { telephone: COMPANY.phone } : {}),
+  address: { "@type": "PostalAddress", streetAddress: COMPANY.address.fa.street, addressLocality: COMPANY.address.fa.city, ...(COMPANY.postalCode ? { postalCode: COMPANY.postalCode } : {}), addressCountry: "IR" },
   contactPoint: [{ "@type": "ContactPoint", email: EMAIL, contactType: "customer support", availableLanguage: ["fa", "en"], areaServed: "IR", hoursAvailable: "Mo-Su 00:00-23:59" }],
   parentOrganization: { "@type": "Organization", name: "ویرگول", alternateName: "Virgule", url: "https://virgule.studio" },
 };
@@ -62,4 +64,5 @@ export function pageMetaEn({ title, description, path, fa }: { title: string; de
   };
 }
 
-export const EN_PAGES: [en: string, fa: string][] = [["/en", "/"], ["/en/vps", "/vps"], ["/en/hosting", "/hosting"], ["/en/domains", "/domains"], ["/en/about", "/about"], ["/en/devops", "/devops"], ["/en/paas", "/paas"]];
+export const EN_PAGES: [en: string, fa: string][] = [["/en", "/"], ["/en/vps", "/vps"], ["/en/hosting", "/hosting"], ["/en/domains", "/domains"], ["/en/about", "/about"], ["/en/devops", "/devops"], ["/en/paas", "/paas"],
+  ["/en/terms", "/terms"], ["/en/privacy", "/privacy"], ["/en/sla", "/sla"]];

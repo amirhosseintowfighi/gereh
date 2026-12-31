@@ -179,6 +179,8 @@ export type Settings = {
   affiliateRate: number;
   /** Toman credited once per account and per mobile number when the number is verified by SMS (0 = off) */
   welcomeCredit: number;
+  /** months identity documents are kept after upload (0 = no scheduled deletion) */
+  kycRetentionMonths: number;
   /** seller details printed on official invoices */
   legalName: string; sellerNationalId: string; sellerEconomicCode: string; sellerAddress: string; sellerPostalCode: string;
   /** domain for default app URLs (<app>.<paasDomain>); must not be a subdomain of the main site */
@@ -189,6 +191,8 @@ export type Settings = {
   demo?: boolean;
 };
 
+/** counts and sums of the records staff page through on the server (only what the role may see) */
+export type AdminTotals = { customers: number; activeCustomers: number; pendingKyc: number; invoices: Record<string, { count: number; gross: number }> };
 export type ClientDB = {
   users: User[]; servers: Server[]; hosting: Hosting[]; domains: Domain[]; invoices: Invoice[]; transactions: Transaction[]; tickets: Ticket[];
   sshKeys: { id: string; name: string; fingerprint: string; added: string }[];
@@ -217,6 +221,8 @@ export type ClientDB = {
   planMap: { id: string; name: string; plid: number; group: string; virt: string }[];
   /** staff: paid orders that have not been delivered (Admin › سفارش‌های تحویل‌نشده) */
   undelivered: number;
+  /** staff: the whole customer and invoice figures; the lists themselves are admin.userList and admin.invoiceList */
+  totals: AdminTotals;
   osTemplates: { osid: number; name: string; distro: string; on: boolean }[];
   isos: string[];
   incidents: Incident[];

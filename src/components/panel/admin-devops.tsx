@@ -1,4 +1,6 @@
 "use client";
+import { adminDetailApi } from "@/lib/admin-detail-api";
+import { CustomerSelect } from "./server-table";
 import { useState } from "react";
 import { DEVOPS_SERVICES, LEAD_STAGES } from "@/content/devops";
 import { BTN_G, BTN_LG, BTN_MD, BTN_P, BTN_SM, INPUT, INPUT_BASE, TEXTAREA } from "@/lib/cls";
@@ -78,7 +80,7 @@ export function AdminDevops() {
       )}
 
       <SideDrawer open={!!L} onClose={() => setLead(null)} title={L ? L.company + " (" + L.id + ")" : ""} width="w-[600px]">
-        {L && <LeadDetail l={L} onProject={() => { const u = db.users.find((x) => x.role === "user" && x.email.toLowerCase() === L.email); setCreate({ leadId: L.id, userId: L.userId || u?.id || "", title: "خدمات دواپس " + L.company, services: L.services }); setLead(null); }} />}
+        {L && <LeadDetail l={L} onProject={async () => { const u = L.userId ? null : (await adminDetailApi.customerOptions({ q: L.email }).catch(() => [])).find((x) => x.email.toLowerCase() === L.email); setCreate({ leadId: L.id, userId: L.userId || u?.id || "", title: "خدمات دواپس " + L.company, services: L.services }); setLead(null); }} />}
       </SideDrawer>
       <SideDrawer open={!!P} onClose={() => setProj(null)} title={P?.title ?? ""} width="w-[640px]">
         {P && <ProjectDetail key={P.id} p={P} />}
@@ -123,13 +125,12 @@ function CreateProject({ init, onClose, onCreated }: { init: { leadId?: string; 
   const db = useDB();
   const { notify } = useApp();
   const [f, setF] = useState({ ...init, plan: "growth", fee: "58000000", hours: "50", engineer: "", start: true });
-  const customers = db.users.filter((u) => u.role === "user");
   return (
     <Modal open onClose={onClose} title="پروژه دواپس جدید" icon="rocket" size="max-w-xl"
       footer={<><AsyncButton className={BTN_P + BTN_MD} onClick={async () => { const id = await api.devops.createProject({ userId: f.userId, leadId: f.leadId, title: f.title.trim(), plan: f.plan, services: f.services, monthlyFee: num(f.fee), hoursIncluded: num(f.hours), engineer: f.engineer, start: f.start }); notify("پروژه ساخته شد", "rocket"); onCreated(id); }}>ساخت پروژه</AsyncButton><button type="button" onClick={onClose} className={BTN_G + BTN_MD}>انصراف</button></>}>
       <div className="space-y-4">
-        <Field label="مشتری" hint={customers.length ? "مشتری باید حساب کاربری گره داشته باشد؛ اگر ندارد، از بخش کاربران بسازید." : undefined}>
-          <Select label="مشتری" value={f.userId} onChange={(v) => setF({ ...f, userId: v })} options={[{ value: "", label: "انتخاب کنید" }, ...customers.map((u) => ({ value: u.id, label: (u.company ? u.company + " — " : "") + u.name + " (" + u.email + ")" }))]} />
+        <Field label="مشتری" hint="مشتری باید حساب کاربری گره داشته باشد؛ اگر ندارد، از بخش کاربران بسازید.">
+          <CustomerSelect value={f.userId} onChange={(v) => setF({ ...f, userId: v })} text={(u) => (u.company ? u.company + " — " : "") + u.name + " (" + u.email + ")"} />
         </Field>
         <Field label="عنوان"><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} className={INPUT} /></Field>
         <div className="grid sm:grid-cols-3 gap-3">

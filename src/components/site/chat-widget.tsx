@@ -30,11 +30,29 @@ async function call<T>(method: "GET" | "POST", token: string, body?: object, aft
 }
 type View = { status: "open" | "closed"; agent: string | null; messages: ChatMsg[] };
 
+/** true after scrolling down on a phone, false after scrolling up or near the top; small jitters are ignored */
+function useScrolledDown() {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    let y = window.scrollY;
+    const on = () => {
+      const now = window.scrollY;
+      if (now < 80) { y = now; setDown(false); return; }
+      if (Math.abs(now - y) < 8) return;
+      setDown(now > y); y = now;
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+  return down;
+}
+
 /** floating "chat with support" button + panel on public pages; polls every 4s while open */
 export function ChatWidget() {
   const session = useSession();
   const me = useDB().users[0];
   const [open, setOpen] = useState(false);
+  const scrolledDown = useScrolledDown();
   const token = useSyncExternalStore(subscribe, load, () => "");
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [status, setStatus] = useState<"open" | "closed">("open");
@@ -145,7 +163,9 @@ export function ChatWidget() {
         </section>
       )}
       <button type="button" onClick={() => { setOpen((o) => !o); setUnseen(0); }} aria-expanded={open} aria-label={open ? "بستن گفتگو با پشتیبانی" : "گفتگو با پشتیبانی" + (unseen ? "، " + unseen.toLocaleString("fa-IR") + " پیام جدید" : "")}
-        className="fixed z-40 start-3 sm:start-6 w-14 h-14 rounded-2xl acc-bg grid place-items-center shadow-xl hover:scale-105 active:scale-95 transition"
+        className={"fixed z-40 start-3 sm:start-6 w-14 h-14 rounded-2xl acc-bg grid place-items-center shadow-xl hover:scale-105 active:scale-95 transition motion-reduce:transition-none"
+          // out of the way of what is being read on a phone; focus, an open chat or a new message keeps it
+          + (scrolledDown && !open && !unseen ? " max-sm:not-focus-visible:translate-y-28 max-sm:not-focus-visible:opacity-0 max-sm:not-focus-visible:pointer-events-none" : "")}
         style={{ bottom: "calc(20px + env(safe-area-inset-bottom, 0px))" }}>
         <Icon name={open ? "x" : "message-circle"} size={24} />
         {unseen > 0 && !open && <span aria-hidden="true" className="absolute -top-1 -end-1 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[11px] font-bold grid place-items-center">{unseen.toLocaleString("fa-IR")}</span>}

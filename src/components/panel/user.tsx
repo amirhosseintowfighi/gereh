@@ -598,6 +598,7 @@ function AccountView() {
         {tab === "kyc" && (
           <Card title="احراز هویت" icon="fingerprint" action={<StatusBadge s={me.kyc} />}>
             <p className="text-sm text-white/55 leading-7 max-w-2xl">طبق مقررات، ثبت دامنه ملی و خرید سرور اختصاصی نیاز به احراز هویت دارد.</p>
+            <p className="text-xs text-white/55 leading-6 mt-2 max-w-2xl">{db.settings.kycRetentionMonths > 0 ? "مدرک شما " + fa(db.settings.kycRetentionMonths) + " ماه پس از بارگذاری حذف می‌شود، به شرط آن‌که بررسی شده باشد؛ تأیید هویت شما باقی می‌ماند." : "مدرک شما تا وقتی حساب دارید نگه داشته می‌شود. برای حذف زودتر، تیکت ثبت کنید."}</p>
             <ol className="mt-6 space-y-3 max-w-2xl">
               {kycSteps.map(([l, ok], i) => (
                 <li key={l} className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.07]">

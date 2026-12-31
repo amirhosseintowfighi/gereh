@@ -1,6 +1,7 @@
 import "server-only";
 import { otpyKey, OtpyError, otpyUsage } from "../sms/otpy";
 import { listKycFiles } from "../kyc";
+import { KYC_RETENTION_MAX_MONTHS } from "@/lib/retention";
 import { SERVICES, type ServiceId } from "@/lib/services";
 import { credsView, loadPayCreds, PAY_GATEWAYS, savePayCred } from "../pay/creds";
 import { and, count, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
@@ -359,6 +360,7 @@ export const adminRpc = {
     smtpHost: z.string().max(253).optional(), smtpPort: z.number().int().min(1).max(65535).optional(), smsKeySet: z.boolean().optional(),
     affiliateRate: z.number().int().min(0).max(50).optional(),
     welcomeCredit: z.number().int().min(0).max(10_000_000).optional(),
+    kycRetentionMonths: z.number().int().min(0).max(KYC_RETENTION_MAX_MONTHS).optional(),
     services: z.partialRecord(z.enum(SERVICES.map((x) => x.id) as [ServiceId, ...ServiceId[]]), z.boolean()).optional(),
     legalName: z.string().max(120).optional(), sellerNationalId: z.string().regex(/^(\d{11})?$/).optional(), sellerEconomicCode: z.string().regex(/^(\d{12}|\d{14})?$/).optional(),
     sellerAddress: z.string().max(300).optional(), sellerPostalCode: z.string().regex(/^(\d{10})?$/).optional(),

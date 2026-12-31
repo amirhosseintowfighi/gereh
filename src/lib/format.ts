@@ -27,3 +27,6 @@ export const PHONE_RE = /^09\d{9}$/;
 
 export const nowFa = () => new Date().toLocaleDateString("fa-IR", { year: "numeric", month: "2-digit", day: "2-digit" });
 export const nowTime = () => new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
+
+/** the digits of a typed amount, Persian ones as ASCII */
+export const amountInput = (v: string) => toEnDigits(v).replace(/\D/g, "");

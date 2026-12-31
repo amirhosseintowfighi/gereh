@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BUILDER } from "@/lib/builder";
 import { GLASS } from "@/lib/cls";
+import { ADDRESS_FA, COMPANY, TEL } from "@/content/company";
 import { EMAIL } from "@/lib/seo";
 import { VIRGULE_URL, VirguleLink, VirguleMark, Wordmark } from "../brand";
 import { Icon } from "../icon";
@@ -40,6 +41,8 @@ export function Footer() {
             <address className="not-italic mt-5">
               <ul className="space-y-2.5 text-sm text-white/55">
                 <li><a href={"mailto:" + EMAIL} className="inline-flex items-center gap-2 hover:text-white"><Icon name="mail" size={15} /><span className="ltr">{EMAIL}</span></a></li>
+                {COMPANY.phone && <li><a href={TEL} className="inline-flex items-center gap-2 hover:text-white"><Icon name="phone" size={15} /><span className="ltr">{COMPANY.phone}</span></a></li>}
+                <li className="flex items-start gap-2"><Icon name="map-pin" size={15} className="shrink-0 mt-0.5" />{ADDRESS_FA}</li>
                 <li className="flex items-center gap-2"><Icon name="clock" size={15} />پشتیبانی ۲۴ ساعته</li>
               </ul>
             </address>

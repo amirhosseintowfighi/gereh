@@ -1,4 +1,5 @@
 import "server-only";
+import { COMPANY } from "@/content/company";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { inquiryDef } from "@/lib/inquiry";
@@ -59,7 +60,7 @@ export const inquiryMethods = {
     if (g?.status === "pending") fail("درخواست قبلی شما در حال بررسی است.");
     await ctx.db.insert(inquiryGrants).values({ userId: a.uid, serviceId, useCase })
       .onConflictDoUpdate({ target: [inquiryGrants.userId, inquiryGrants.serviceId], set: { status: "pending", useCase, note: "", createdAt: new Date(), decidedAt: null } });
-    await enqueue(ctx.db, "notify.send", { to: process.env.CONTACT_INBOX || "hello@gereh.net", subject: "درخواست دسترسی API استعلام: " + svc!.name, text: a.user.name + " <" + a.user.email + "> برای «" + svc!.name + "» درخواست دسترسی داده است:\n\n" + useCase });
+    await enqueue(ctx.db, "notify.send", { to: process.env.CONTACT_INBOX || COMPANY.email, subject: "درخواست دسترسی API استعلام: " + svc!.name, text: a.user.name + " <" + a.user.email + "> برای «" + svc!.name + "» درخواست دسترسی داده است:\n\n" + useCase });
   }),
 
   /** the panel playground: same path as the API (and the same billing unless sandbox) */

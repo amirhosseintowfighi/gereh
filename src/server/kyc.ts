@@ -2,7 +2,7 @@
    one folder per customer, and are shown only to staff who may see customers' personal details (users:pii), through
    GET /api/admin/kyc/<uid>/<file>; every view is written to the audit log. */
 import "server-only";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 export const kycRoot = () => process.env.KYC_DIR || path.join(/* turbopackIgnore: true */ process.cwd(), ".data", "kyc");
@@ -37,4 +37,17 @@ export async function readKycFile(uid: string, name: string): Promise<{ body: Bu
   const m = KYC_FILE_RE.exec(name);
   if (!m || !UID_RE.test(uid)) return null;
   try { return { body: await readFile(path.join(kycDir(uid), name)), type: KYC_MIME[m[2]] }; } catch { return null; }
+}
+
+/** the customers with a documents folder */
+export const kycOwners = async () => (await readdir(kycRoot(), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && UID_RE.test(d.name)).map((d) => d.name);
+
+/** deletes a customer's documents uploaded before `before`; returns how many went */
+export async function deleteKycFiles(uid: string, before: Date): Promise<number> {
+  let n = 0;
+  for (const f of await listKycFiles(uid)) {
+    if (f.uploadedAt >= before) continue;
+    try { await unlink(path.join(kycDir(uid), f.name)); n++; } catch (e) { console.error("[kyc] could not delete a document of " + uid, e); }
+  }
+  return n;
 }

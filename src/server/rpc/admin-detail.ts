@@ -8,6 +8,7 @@ import { maskEmail, maskPhone } from "@/lib/rbac";
 import { recoveryCodes, users } from "../db/schema";
 import { adminSearch, editOrder, orderDetail, orderPreflight, userActivity, userOrders, userServices, userSummary, userTransactions, userUsage } from "../admin-detail";
 import { auditFilter, auditPage, userAuditHistory } from "../audit-log";
+import { customerOptions, invoicePage, invoiceQuery, kycQueue, optionQuery, userPage, userQuery } from "../admin-lists";
 import { needReason, reasonArg, staffAudit } from "../admin-ops";
 import { fail, logActivity, logAudit, notify } from "../util";
 
@@ -104,6 +105,30 @@ export const adminDetailRpc = {
     if (msg.length < 3) fail("متن اعلان را بنویسید.");
     await notify(ctx.db, id, "megaphone", msg);
     await staffAudit(ctx.db, ctx, "ارسال اعلان به کاربر: " + msg.slice(0, 80), id, { entity: "user" });
+  }),
+
+  /** customers, searched, filtered, sorted and paged on the server */
+  "admin.userList": method(z.tuple([userQuery]), async (ctx, [f]) => {
+    needPerm(ctx, "users:view");
+    return userPage(ctx.db, f, { pii: hasPerm(ctx, "users:pii"), services: hasPerm(ctx, "services:view") });
+  }),
+
+  /** a few customers for a picker */
+  "admin.customerOptions": method(z.tuple([optionQuery]), async (ctx, [f]) => {
+    needPerm(ctx, "users:view");
+    return customerOptions(ctx.db, f, hasPerm(ctx, "users:pii"));
+  }),
+
+  /** customers whose identity documents wait for review */
+  "admin.kycQueue": method(z.tuple([]), async (ctx) => {
+    needPerm(ctx, "users:pii");
+    return kycQueue(ctx.db, true);
+  }),
+
+  /** invoices of every customer, paged like admin.userList */
+  "admin.invoiceList": method(z.tuple([invoiceQuery]), async (ctx, [f]) => {
+    needPerm(ctx, "billing:view");
+    return invoicePage(ctx.db, f, hasPerm(ctx, "users:view"));
   }),
 
   /** the audit log, filtered and paged on the server (owner by default: "audit:view") */
