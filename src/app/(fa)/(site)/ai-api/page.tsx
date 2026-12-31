@@ -6,14 +6,15 @@ import { PaasFaq } from "@/components/site/paas-sections";
 import { SectionHead } from "@/components/ui";
 import { CodeBlock } from "@/components/ui-client";
 import { AI_ENDPOINTS, AI_FAQ, AI_FEATURES, AI_SNIPPETS } from "@/content/ai";
-import { ModelCatalog } from "@/components/ai-models";
+import { packModels } from "@/lib/ai-catalog";
+import { PackedModelCatalog } from "@/components/ai-models";
 import { BTN_G, BTN_P, GLASS, GLASS_SOFT } from "@/lib/cls";
 import { fa } from "@/lib/format";
 import { breadcrumbLd, faqLd, offerLd, pageMeta } from "@/lib/seo";
 import { publicAi } from "@/server/ai/public";
 
 export const dynamic = "force-dynamic";
-const DESC = "API هوش مصنوعی با پرداخت تومانی: همه مدل‌های OpenRouter (Claude، GPT، Gemini، DeepSeek، Qwen، Llama و صدها مدل دیگر) با یک کلید و بدون VPN یا کارت ارزی. سازگار با OpenAI، Anthropic و Gemini؛ مناسب Claude Code، Codex، Cursor و n8n.";
+const DESC = "همه مدل‌های OpenRouter (Claude، GPT، Gemini و…) با یک کلید و پرداخت تومانی، بدون VPN یا کارت ارزی. سازگار با OpenAI و Anthropic؛ مناسب Claude Code و Cursor.";
 export const metadata = pageMeta({ title: "API هوش مصنوعی (Claude، GPT، Gemini) با پرداخت تومانی", description: DESC, path: "/ai-api" });
 
 const TOOLS = ["Claude Code", "Codex", "Cursor", "Cline", "n8n", "Open WebUI", "Vercel AI SDK", "LangChain", "Continue", "LibreChat", "Dify"];
@@ -97,7 +98,7 @@ export default async function AiApiPage() {
       <section id="pricing" className="max-w-6xl mx-auto px-4 sm:px-6 scroll-mt-24">
         <SectionHead title="مدل‌ها و قیمت" sub={"همه مدل‌های OpenRouter با یک کلید. قیمت هر مدل همان قیمت OpenRouter است که با دلار " + fa(usdRate) + " تومانی به تومان تبدیل شده و هزینه هر درخواست دقیقاً بر اساس مصرف محاسبه می‌شود."} />
         <div className={GLASS_SOFT + " rounded-[1.5rem] p-3 sm:p-5"}>
-          <ModelCatalog models={models} idPrefix="site-models" />
+          <PackedModelCatalog packed={packModels(models)} idPrefix="site-models" />
         </div>
       </section>
 

@@ -31,7 +31,8 @@ export default function AuthPage() {
       </div>
       <div className="flex items-center justify-center px-4 sm:px-6 py-12">
         <div className="w-full max-w-md">
-          <Suspense><AuthForm /></Suspense>
+          {/* the form reads the address, so it renders in the browser; its heading is there from the first paint */}
+          <Suspense fallback={<div className="min-h-[36rem]"><h1 className="text-3xl font-black">ورود به گره</h1><p className="text-white/50 text-sm mt-2">خوش برگشتید.</p></div>}><AuthForm /></Suspense>
         </div>
       </div>
     </div>
