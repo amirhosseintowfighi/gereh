@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { paasDbImports, paasDbs, paasDeployments, paasJobs } from "@/server/db/schema";
-import { purgeOld } from "@/server/worker/ops";
+import { sweepUploads } from "@/server/uploads";
 import { zip } from "@/server/xlsx";
 import { asUser, db, fresh } from "./helpers";
 
@@ -80,7 +80,7 @@ describe("clean-up", () => {
     await make("release.zip"); // same file, although the app directory moved since
     await d.insert(paasJobs).values([{ id: "j-run", appId: "app-demo1", kind: "import", command: "x", status: "running", sourcePath: await make("importing.backup") }, { id: "j-done", appId: "app-demo1", kind: "import", command: "x", status: "succeeded", sourcePath: await make("imported.backup") }]);
     await d.insert(paasDbImports).values({ id: "dbi-1", dbId: dbRow.id, format: "sql", filePath: await make("queued.dbdump"), sizeBytes: 1 });
-    await purgeOld(d);
+    await sweepUploads(d);
     expect(files().sort()).toEqual(["fresh.zip", "importing.backup", "queued.dbdump", "release.zip"]);
   });
 });

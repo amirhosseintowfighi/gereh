@@ -6,6 +6,7 @@ import { builderProjects, domains, domainTransfers, geoZones, paasApps, servers,
 import { saveVersion } from "@/server/builder/engine";
 import { createProject } from "@/server/builder/service";
 import { totp } from "@/lib/totp";
+import { sealSecrets } from "@/server/db/sealed";
 import { asUser, call, db, fails, fresh, jar } from "./helpers";
 
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
@@ -46,7 +47,7 @@ describe("secrets at rest", () => {
     expect((await (await db()).select().from(users).where(eq(users.id, "u1")))[0].twofaSecret).toBe(SECRET);
   });
 
-  it("values from before the change are sealed at the next start, once, and keep working", async () => {
+  it("values from before the change are sealed by the daily job, once, and keep working", async () => {
     const d = await db();
     await d.insert(domainTransfers).values({ id: "dtr-1", userId: "u1", domain: "old.com", direction: "in", status: "pending", authCode: "x", price: 0 });
     const plain = [["users", "twofa_secret", "u1", SECRET], ["servers", "vnc_password", "srv-1042", "old-vnc-1"], ["domains", "auth_code", "dom-501", "EPP-old-1"], ["domain_transfers", "auth_code", "dtr-1", "EPP-old-2"],
@@ -56,12 +57,14 @@ describe("secrets at rest", () => {
     await saveVersion(d, p.id, { "index.html": "<!doctype html><p>hi</p>" }, "v1");
     await d.execute(sql.raw(`update builder_projects set preview_token = 'oldPreviewToken000000000', preview_hash = null where id = '${p.id}'`));
 
-    // still readable before the start-up pass (a row an older version wrote)
+    // still readable before that (a row an older version wrote)
     expect((await d.select().from(servers).where(eq(servers.id, "srv-1042")))[0].vncPassword).toBe("old-vnc-1");
     resetBoot(); await db();
+    expect(await raw("servers", "vnc_password", "srv-1042")).toBe("old-vnc-1"); // a start alone changes nothing (rollback)
+    await sealSecrets(d);
     const once: string[] = [];
     for (const [t, c, id, v] of plain) { const s = await raw(t, c, id); expect(s, t + "." + c).toMatch(/^v1\./); expect(s).not.toContain(v); once.push(s); }
-    resetBoot(); await db();
+    await sealSecrets(d);
     for (const [i, [t, c, id]] of plain.entries()) expect(await raw(t, c, id)).toBe(once[i]);
     expect((await d.select().from(users).where(eq(users.id, "u1")))[0].twofaSecret).toBe(SECRET);
     expect((await d.select().from(domains).where(eq(domains.id, "dom-501")))[0].authCode).toBe("EPP-old-1");

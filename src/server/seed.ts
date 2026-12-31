@@ -25,7 +25,7 @@ import { fa, hashStr } from "@/lib/format";
 import { faDate, parseJalali } from "@/lib/jalali";
 import type { DB } from "./db/client";
 import * as t from "./db/schema";
-import { sealSecrets } from "./db/sealed";
+import { hashPreviews } from "./db/sealed";
 import { hashPassword } from "./password";
 import { randomSecret, sha256 } from "./util";
 
@@ -47,7 +47,7 @@ const refCode = () => randomSecret(8, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
 
 /** runs on every boot: catalog rows added by later releases (idempotent), and one-off catalog updates */
 export async function upgrade(db: DB) {
-  await sealSecrets(db);
+  await hashPreviews(db);
   await seedPlans(db);
   await seedAiModels(db);
   await seedInquiry(db);
