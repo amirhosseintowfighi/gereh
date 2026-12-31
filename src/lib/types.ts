@@ -179,6 +179,8 @@ export type Settings = {
   affiliateRate: number;
   /** Toman credited once per account and per mobile number when the number is verified by SMS (0 = off) */
   welcomeCredit: number;
+  /** months identity documents are kept after upload (0 = no scheduled deletion) */
+  kycRetentionMonths: number;
   /** seller details printed on official invoices */
   legalName: string; sellerNationalId: string; sellerEconomicCode: string; sellerAddress: string; sellerPostalCode: string;
   /** domain for default app URLs (<app>.<paasDomain>); must not be a subdomain of the main site */

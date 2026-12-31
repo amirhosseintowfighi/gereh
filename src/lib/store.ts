@@ -33,7 +33,7 @@ export type DB = ClientDB;
 export const EMPTY_DB: ClientDB = {
   users: [], servers: [], hosting: [], domains: [], invoices: [], transactions: [], tickets: [], sshKeys: [], apiTokens: [], sessions: [],
   notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, emailVerified: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
-  settings: { siteName: "گره", supportEmail: "", supportPhone: "", registration: true, maintenance: false, tax: 10, gateways: {}, smsProvider: "", smsKeySet: false, otpyKeySet: false, smtpHost: "", smtpPort: 587, affiliateRate: 10, welcomeCredit: 0, payGateway: "",
+  settings: { siteName: "گره", supportEmail: "", supportPhone: "", registration: true, maintenance: false, tax: 10, gateways: {}, smsProvider: "", smsKeySet: false, otpyKeySet: false, smtpHost: "", smtpPort: 587, affiliateRate: 10, welcomeCredit: 0, kycRetentionMonths: 0, payGateway: "",
     legalName: "", sellerNationalId: "", sellerEconomicCode: "", sellerAddress: "", sellerPostalCode: "", paasDomain: "gereh.dev",
     services: Object.fromEntries(SERVICES.map((x) => [x.id, true])) as Record<ServiceId, boolean> },
   plans: { cloud: VPS.cloud, metal: VPS.metal, hosting: HOSTING.linux.concat(HOSTING.wordpress) },

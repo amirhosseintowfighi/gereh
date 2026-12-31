@@ -2,6 +2,7 @@
    SHA-256. Sliding expiry (30 days, refreshed at most every 10 minutes). Staff impersonation is
    recorded on the session row (acting_as), so the staff identity is never lost. */
 import "server-only";
+import { RETENTION } from "@/lib/retention";
 import { randomBytes, randomInt } from "node:crypto";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
@@ -10,7 +11,7 @@ import { otpCodes, rateLimits, sessions, teamMembers, users } from "./db/schema"
 import { AppError, fail, sha256 } from "./util";
 
 export const COOKIE = "gereh_sid";
-const TTL_MS = 30 * 86400_000;
+const TTL_MS = RETENTION.sessionDays * 86400_000;
 const TOUCH_MS = 10 * 60_000;
 
 export type UserRow = typeof users.$inferSelect;

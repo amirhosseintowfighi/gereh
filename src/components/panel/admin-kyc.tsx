@@ -32,7 +32,7 @@ export function KycReview({ uid, name, onDone }: { uid: string; name: string; on
   const decide = can("users:manage") && docs.kyc !== "verified";
   return (
     <div>
-      {docs.files.length === 0 ? <Empty icon="file" title="مدرکی بارگذاری نشده" text="مشتری هنوز مدرکی نفرستاده است، یا فایل‌ها در این سرور نیستند (KYC_DIR)." /> : (
+      {docs.files.length === 0 ? <Empty icon="file" title="مدرکی بارگذاری نشده" text="مشتری هنوز مدرکی نفرستاده، مدت نگهداری آن تمام شده، یا فایل‌ها در این سرور نیستند (KYC_DIR)." /> : (
         <ul className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {docs.files.map((f, i) => (
             <li key={f.name}>

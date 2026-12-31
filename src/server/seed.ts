@@ -39,6 +39,8 @@ export const DEFAULT_SETTINGS = {
   affiliateRate: 10,
   /** Toman credited once when a new customer verifies their mobile (0 = off) */
   welcomeCredit: 0,
+  /** months identity documents are kept after upload; 0 = no scheduled deletion (the owner has not set a period) */
+  kycRetentionMonths: 0,
   legalName: "شرکت گره ابر پارس (سهامی خاص)", sellerNationalId: "", sellerEconomicCode: "", sellerAddress: "تهران، خیابان ولیعصر", sellerPostalCode: "",
   paasDomain: process.env.PAAS_APPS_DOMAIN || "gereh.dev",
 };

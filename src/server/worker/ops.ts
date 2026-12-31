@@ -13,7 +13,12 @@ import { virt } from "../virt/driver";
 import { relayoutBusy } from "../virt/layout";
 import { confirmFromPoll, pendingPower, purgePower } from "../virt/power";
 import { quotaOf } from "../virt/sync";
-import { rid } from "../util";
+import { logActivity, rid } from "../util";
+import { deleteKycFiles, kycOwners } from "../kyc";
+import { getSettings } from "../state";
+import { RETENTION } from "@/lib/retention";
+
+const monthsAgo = (n: number, now = new Date()) => { const d = new Date(now); d.setMonth(d.getMonth() - n); return d; };
 
 /** every 5 minutes: one batched status call per 50 VPSs. Samples are stored (and rolled up per hour for the
     long charts) only for VPSs the hypervisor reported usage for; the power state is corrected only from an
@@ -135,11 +140,25 @@ export async function notifySend(db: DB, p: NotifyPayload) {
   if (!p.secret && prefs[kind + "_push"]) await pushSend(db, u.id, p.subject);
 }
 
+/** identity documents older than the period the owner set (admin › settings; 0 = keep), except of customers waiting for review */
+export async function purgeKyc(db: DB, now = new Date()) {
+  const months = (await getSettings(db)).kycRetentionMonths;
+  if (!(months > 0)) return;
+  const before = monthsAgo(months, now);
+  for (const uid of await kycOwners()) {
+    const [u] = await db.select({ kyc: users.kyc }).from(users).where(eq(users.id, uid));
+    if (u?.kyc === "pending") continue;
+    const n = await deleteKycFiles(uid, before);
+    if (n && u) await logActivity(db, uid, "trash-2", n.toLocaleString("fa-IR") + " مدرک هویتی پس از پایان مدت نگهداری حذف شد");
+  }
+}
+
+/** daily; the periods are in src/lib/retention.ts, which the privacy policy quotes */
 export const purgeOld = async (db: DB) => {
   await purgeCredentials(db);
-  await db.delete(activity).where(lt(activity.createdAt, new Date(Date.now() - 365 * 86400_000)));
-  await db.delete(notifications).where(and(eq(notifications.read, true), lt(notifications.createdAt, new Date(Date.now() - 90 * 86400_000))));
-  await db.delete(chats).where(and(eq(chats.status, "closed"), lt(chats.lastAt, new Date(Date.now() - 180 * 86400_000))));
-  // privacy policy: DevOps requests that never became a contract are deleted after 24 months
-  await db.delete(devopsLeads).where(and(ne(devopsLeads.status, "won"), lt(devopsLeads.updatedAt, new Date(Date.now() - 730 * 86400_000))));
+  await db.delete(activity).where(lt(activity.createdAt, new Date(Date.now() - RETENTION.activityDays * 86400_000)));
+  await db.delete(notifications).where(and(eq(notifications.read, true), lt(notifications.createdAt, new Date(Date.now() - RETENTION.notificationDays * 86400_000))));
+  await db.delete(chats).where(and(eq(chats.status, "closed"), lt(chats.lastAt, new Date(Date.now() - RETENTION.chatDays * 86400_000))));
+  await db.delete(devopsLeads).where(and(ne(devopsLeads.status, "won"), lt(devopsLeads.updatedAt, monthsAgo(RETENTION.devopsLeadMonths))));
+  await purgeKyc(db);
 };
