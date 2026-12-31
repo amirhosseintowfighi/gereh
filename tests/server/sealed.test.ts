@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { resetBoot } from "@/server/ctx";
-import { builderProjects, domains, domainTransfers, geoZones, paasApps, servers, users } from "@/server/db/schema";
+import { domains, domainTransfers, geoZones, paasApps, servers, users } from "@/server/db/schema";
 import { saveVersion } from "@/server/builder/engine";
 import { createProject } from "@/server/builder/service";
 import { totp } from "@/lib/totp";

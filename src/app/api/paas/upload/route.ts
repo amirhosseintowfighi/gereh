@@ -41,7 +41,7 @@ export async function POST(req: Request) {
     const { size, fields } = await readForm(req, (file) => receive(uid, path!, file, { max: MAX_UPLOAD, tooLarge: "حجم فایل باید کمتر از ۲۰۰ مگابایت باشد." }));
     if (!size) fail("فایل ZIP پروژه را انتخاب کنید.");
     const detected = await oneAtATime(async () => {
-      const buf = await readFile(path!);
+      const buf = await readFile(/*turbopackIgnore: true*/ path!);
       if (buf.length < 4 || buf.readUInt32LE(0) !== 0x04034b50) fail("فقط فایل ZIP پذیرفته می‌شود.");
       try { return projectFiles(buf, DETECT_READ, fields.rootDir || ""); } catch (e) { if (e instanceof ZipError) fail(e.message); throw e; }
     });
