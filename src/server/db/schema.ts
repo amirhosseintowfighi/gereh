@@ -64,7 +64,7 @@ export const sessions = pgTable("sessions", {
   createdAt: created(),
   lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
   expiresAt: ts("expires_at").notNull(),
-}, (t) => [index("sessions_user_ix").on(t.userId)]);
+}, (t) => [index("sessions_user_ix").on(t.userId), index("sessions_acting_as_idx").on(t.actingAs)]);
 
 export const otpCodes = pgTable("otp_codes", {
   phone: text("phone").primaryKey(),
@@ -117,19 +117,19 @@ export const firewallRules = pgTable("firewall_rules", {
   proto: text("proto").notNull(), port: text("port").notNull(), source: text("source").notNull(),
   action: text("action", { enum: ["allow", "deny"] }).notNull(), note: text("note").notNull().default(""),
   position: serial("position"),
-});
+}, (t) => [index("firewall_rules_server_id_idx").on(t.serverId)]);
 
 export const snapshots = pgTable("snapshots", {
   id: text("id").primaryKey(),
   serverId: text("server_id").notNull().references(() => servers.id, { onDelete: "cascade" }),
   name: text("name").notNull(), size: real("size").notNull(), createdAt: created(),
-});
+}, (t) => [index("snapshots_server_id_idx").on(t.serverId)]);
 
 export const backups = pgTable("backups", {
   id: text("id").primaryKey(),
   serverId: text("server_id").notNull().references(() => servers.id, { onDelete: "cascade" }),
   size: real("size").notNull(), createdAt: created(),
-});
+}, (t) => [index("backups_server_id_idx").on(t.serverId)]);
 
 export const serverTasks = pgTable("server_tasks", {
   id: text("id").primaryKey(),
@@ -177,7 +177,7 @@ export const dnsRecords = pgTable("dns_records", {
   position: serial("position"),
   /** answered by the CDN edge instead of the record's own address */
   proxied: boolean("proxied").notNull().default(false),
-});
+}, (t) => [index("dns_records_domain_id_idx").on(t.domainId)]);
 
 export const invoices = pgTable("invoices", {
   id: text("id").primaryKey(),
@@ -201,7 +201,7 @@ export const invoiceItems = pgTable("invoice_items", {
   id: serial("id").primaryKey(),
   invoiceId: text("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
   desc: text("desc").notNull(), amount: money("amount").notNull(),
-});
+}, (t) => [index("invoice_items_invoice_id_idx").on(t.invoiceId)]);
 
 export const transactions = pgTable("transactions", {
   id: text("id").primaryKey(),
@@ -223,7 +223,7 @@ export const payments = pgTable("payments", {
   createdAt: created(), verifiedAt: ts("verified_at"),
   /** the bank sent the customer back as paid but the gateway did not answer the verify call: pay.sweep asks again */
   returnedAt: ts("returned_at"),
-}, (t) => [uniqueIndex("payments_authority_uq").on(t.gateway, t.authority)]);
+}, (t) => [uniqueIndex("payments_authority_uq").on(t.gateway, t.authority), index("payments_invoice_id_idx").on(t.invoiceId), index("payments_user_id_idx").on(t.userId)]);
 
 export const tickets = pgTable("tickets", {
   id: text("id").primaryKey(),
@@ -241,14 +241,14 @@ export const ticketMessages = pgTable("ticket_messages", {
   createdAt: created(),
   /** posted by «پشتیبانی AI» without a human (0037_support_ai) */
   ai: boolean("ai").notNull().default(false),
-});
+}, (t) => [index("ticket_messages_ticket_id_idx").on(t.ticketId)]);
 
 export const sshKeys = pgTable("ssh_keys", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(), fingerprint: text("fingerprint").notNull(), publicKey: text("public_key").notNull(),
   createdAt: created(),
-});
+}, (t) => [index("ssh_keys_user_id_idx").on(t.userId)]);
 
 export const apiTokens = pgTable("api_tokens", {
   id: text("id").primaryKey(),
@@ -256,7 +256,7 @@ export const apiTokens = pgTable("api_tokens", {
   name: text("name").notNull(), scope: text("scope").notNull(),
   tokenHash: text("token_hash").notNull(),
   createdAt: created(), lastUsedAt: ts("last_used_at"), expiresAt: ts("expires_at"),
-}, (t) => [uniqueIndex("tokens_hash_uq").on(t.tokenHash)]);
+}, (t) => [uniqueIndex("tokens_hash_uq").on(t.tokenHash), index("api_tokens_user_id_idx").on(t.userId)]);
 
 export const notifications = pgTable("notifications", {
   id: text("id").primaryKey(),
@@ -418,7 +418,7 @@ export const incidentUpdates = pgTable("incident_updates", {
   status: text("status").notNull(),
   text: text("text").notNull(),
   createdAt: created(),
-});
+}, (t) => [index("incident_updates_incident_id_idx").on(t.incidentId)]);
 
 /** shared accounts: members work in the owner's panel with a limited role */
 export const teamMembers = pgTable("team_members", {
@@ -438,7 +438,7 @@ export const teamInvites = pgTable("team_invites", {
   tokenHash: text("token_hash").notNull(),
   expiresAt: ts("expires_at").notNull(),
   createdAt: created(),
-}, (t) => [uniqueIndex("invite_token_uq").on(t.tokenHash)]);
+}, (t) => [uniqueIndex("invite_token_uq").on(t.tokenHash), index("team_invites_owner_id_idx").on(t.ownerId)]);
 
 /** live chat from the site widget: visitors hold a random token (only its hash is stored) */
 export const chats = pgTable("chats", {
@@ -455,7 +455,7 @@ export const chats = pgTable("chats", {
   ip: text("ip").notNull().default(""),
   lastAt: ts("last_at").notNull().defaultNow(),
   createdAt: created(),
-}, (t) => [uniqueIndex("chat_token_uq").on(t.tokenHash), index("chat_status_ix").on(t.status, t.lastAt)]);
+}, (t) => [uniqueIndex("chat_token_uq").on(t.tokenHash), index("chat_status_ix").on(t.status, t.lastAt), index("chats_user_id_idx").on(t.userId)]);
 export const chatMessages = pgTable("chat_messages", {
   id: serial("id").primaryKey(),
   chatId: text("chat_id").notNull().references(() => chats.id, { onDelete: "cascade" }),
@@ -508,7 +508,7 @@ export const devopsLeads = pgTable("devops_leads", {
   ip: text("ip").notNull().default(""),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [index("devops_lead_status_ix").on(t.status, t.createdAt)]);
+}, (t) => [index("devops_lead_status_ix").on(t.status, t.createdAt), index("devops_leads_user_id_idx").on(t.userId)]);
 
 /** signed DevOps engagements, visible to the customer in /panel/devops */
 export const devopsProjects = pgTable("devops_projects", {
@@ -530,7 +530,7 @@ export const devopsProjects = pgTable("devops_projects", {
   nextBillAt: ts("next_bill_at"),
   startedAt: ts("started_at"),
   createdAt: created(),
-}, (t) => [index("devops_project_user_ix").on(t.userId)]);
+}, (t) => [index("devops_project_user_ix").on(t.userId), index("devops_projects_lead_id_idx").on(t.leadId)]);
 
 /* ---------- Gereh Apps (PaaS) ---------- */
 /** sellable sizes for apps and managed databases (staff edit prices in /admin/paas) */
@@ -596,7 +596,7 @@ export const paasApps = pgTable("paas_apps", {
   liveDeployment: text("live_deployment"),
   suspendedAt: ts("suspended_at"),
   createdAt: created(),
-}, (t) => [uniqueIndex("paas_app_name_uq").on(t.name), index("paas_app_user_ix").on(t.userId)]);
+}, (t) => [uniqueIndex("paas_app_name_uq").on(t.name), index("paas_app_user_ix").on(t.userId), index("paas_apps_plan_id_idx").on(t.planId)]);
 
 export const paasEnv = pgTable("paas_env", {
   id: serial("id").primaryKey(),
@@ -647,7 +647,7 @@ export const paasDomains = pgTable("paas_domains", {
   ssl: text("ssl", { enum: ["pending", "issued", "failed"] }).notNull().default("pending"),
   checkedAt: ts("checked_at"),
   createdAt: created(),
-}, (t) => [uniqueIndex("paas_domain_uq").on(t.host)]);
+}, (t) => [uniqueIndex("paas_domain_uq").on(t.host), index("paas_domains_app_id_idx").on(t.appId)]);
 
 export const paasDbs = pgTable("paas_dbs", {
   id: text("id").primaryKey(),
@@ -672,7 +672,7 @@ export const paasDbs = pgTable("paas_dbs", {
   restoreTime: ts("restore_time"),
   suspendedAt: ts("suspended_at"),
   createdAt: created(),
-}, (t) => [uniqueIndex("paas_db_name_uq").on(t.userId, t.name), index("paas_db_user_ix").on(t.userId)]);
+}, (t) => [uniqueIndex("paas_db_name_uq").on(t.userId, t.name), index("paas_db_user_ix").on(t.userId), index("paas_dbs_plan_id_idx").on(t.planId)]);
 
 export const paasDbBackups = pgTable("paas_db_backups", {
   id: text("id").primaryKey(),
@@ -729,7 +729,7 @@ export const paasLinks = pgTable("paas_links", {
   appId: text("app_id").notNull().references(() => paasApps.id, { onDelete: "cascade" }),
   dbId: text("db_id").notNull().references(() => paasDbs.id, { onDelete: "cascade" }),
   envKey: text("env_key").notNull(),
-}, (t) => [uniqueIndex("paas_link_uq").on(t.appId, t.dbId)]);
+}, (t) => [uniqueIndex("paas_link_uq").on(t.appId, t.dbId), index("paas_links_db_id_idx").on(t.dbId)]);
 
 /** 5-minute samples for app and database charts (kept 8 days) */
 export const paasMetrics = pgTable("paas_metrics", {
@@ -775,7 +775,7 @@ export const inquiryGrants = pgTable("inquiry_grants", {
   note: text("note").notNull().default(""),
   createdAt: created(),
   decidedAt: ts("decided_at"),
-}, (t) => [uniqueIndex("inquiry_grant_uq").on(t.userId, t.serviceId)]);
+}, (t) => [uniqueIndex("inquiry_grant_uq").on(t.userId, t.serviceId), index("inquiry_grants_service_id_idx").on(t.serviceId)]);
 
 export const inquiryCalls = pgTable("inquiry_calls", {
   id: text("id").primaryKey(), // tracking id returned to the caller
@@ -1453,7 +1453,7 @@ export const aiKbChunks = pgTable("ai_kb_chunks", {
   idx: integer("idx").notNull(),
   text: text("text").notNull(),
   embedding: real("embedding").array().notNull(),
-}, (t) => [index("ai_kb_chunk_kb_ix").on(t.kbId)]);
+}, (t) => [index("ai_kb_chunk_kb_ix").on(t.kbId), index("ai_kb_chunks_doc_id_idx").on(t.docId)]);
 
 /* ---------------- domains, DNS and CDN: transfers, DNSSEC, WHOIS cache, CDN settings and rules, traffic alerts ---------------- */
 export const domainTransfers = pgTable("domain_transfers", {
@@ -1553,7 +1553,7 @@ export const vpsIps = pgTable("vps_ips", {
   createdAt: created(),
   /** removed from the VPS in Virtualizor by hand (virt sync); no longer charged */
   goneAt: ts("gone_at"),
-}, (t) => [uniqueIndex("vps_ips_ip_uq").on(t.ip), index("vps_ips_server_ix").on(t.serverId)]);
+}, (t) => [uniqueIndex("vps_ips_ip_uq").on(t.ip), index("vps_ips_server_ix").on(t.serverId), index("vps_ips_user_id_idx").on(t.userId)]);
 
 /** extra block volumes; detached volumes keep their data (and their cost) until deleted */
 export const vpsDisks = pgTable("vps_disks", {
@@ -1640,7 +1640,7 @@ export const walletTransfers = pgTable("wallet_transfers", {
 export const walletLinks = pgTable("wallet_links", {
   serverId: text("server_id").primaryKey().references(() => servers.id, { onDelete: "cascade" }),
   walletId: text("wallet_id").notNull().references(() => subWallets.id, { onDelete: "cascade" }),
-});
+}, (t) => [index("wallet_links_wallet_id_idx").on(t.walletId)]);
 
 /** saved buyer identities for official invoices */
 export const invoiceProfiles = pgTable("invoice_profiles", {
@@ -1712,7 +1712,7 @@ export const teamRoles = pgTable("team_roles", {
 export const teamMemberRoles = pgTable("team_member_roles", {
   memberRowId: text("member_row_id").primaryKey().references(() => teamMembers.id, { onDelete: "cascade" }),
   roleId: text("role_id").notNull().references(() => teamRoles.id, { onDelete: "cascade" }),
-});
+}, (t) => [index("team_member_roles_role_id_idx").on(t.roleId)]);
 
 /* ---------- AI app builder (src/server/builder) ---------- */
 /** a project the customer describes in words; the AI writes its files and it deploys as a Gereh app */
@@ -1761,7 +1761,7 @@ export const builderProjects = pgTable("builder_projects", {
   spent: money("spent").notNull().default(0),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [index("builder_project_user_ix").on(t.userId), uniqueIndex("builder_preview_token_uq").on(t.previewToken), uniqueIndex("builder_preview_hash_uq").on(t.previewHash), index("builder_project_app_ix").on(t.appId)]);
+}, (t) => [index("builder_project_user_ix").on(t.userId), uniqueIndex("builder_preview_token_uq").on(t.previewToken), uniqueIndex("builder_preview_hash_uq").on(t.previewHash), index("builder_project_app_ix").on(t.appId), index("builder_projects_db_id_idx").on(t.dbId)]);
 
 /** every version of a project's files (a full snapshot: path → content), one per AI run or manual edit */
 export const builderVersions = pgTable("builder_versions", {
@@ -1811,7 +1811,7 @@ export const builderRuns = pgTable("builder_runs", {
   reviewCost: money("review_cost").notNull().default(0),
   createdAt: created(),
   finishedAt: ts("finished_at"),
-}, (t) => [index("builder_run_project_ix").on(t.projectId, t.createdAt)]);
+}, (t) => [index("builder_run_project_ix").on(t.projectId, t.createdAt), index("builder_runs_user_id_idx").on(t.userId)]);
 
 /* ---------- Virtualizor sync: the hypervisor is the source of truth for every VPS (0028_virt_sync) ---------- */
 /** what the last sync saw for a VPS, and the monthly traffic limit the site itself last pushed */
@@ -1962,7 +1962,7 @@ export const assistantThreads = pgTable("assistant_threads", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
   /** customer: the panel assistant over the account; staff: the operator console in /admin (0036_assistant_staff) */
   mode: text("mode", { enum: ["customer", "staff"] }).notNull().default("customer"),
-}, (t) => [index("assistant_threads_user_ix").on(t.userId, t.accountId, t.mode)]);
+}, (t) => [index("assistant_threads_user_ix").on(t.userId, t.accountId, t.mode), index("assistant_threads_account_id_idx").on(t.accountId)]);
 
 export const assistantMessages = pgTable("assistant_messages", {
   id: serial("id").primaryKey(),
@@ -2002,7 +2002,7 @@ export const assistantActions = pgTable("assistant_actions", {
   expiresAt: ts("expires_at").notNull(),
   decidedAt: ts("decided_at"),
   createdAt: created(),
-}, (t) => [uniqueIndex("assistant_actions_token_uq").on(t.tokenHash), index("assistant_actions_thread_ix").on(t.threadId)]);
+}, (t) => [uniqueIndex("assistant_actions_token_uq").on(t.tokenHash), index("assistant_actions_thread_ix").on(t.threadId), index("assistant_actions_account_id_idx").on(t.accountId), index("assistant_actions_user_id_idx").on(t.userId)]);
 
 /* ---------- AI error explainer «توضیح بده و درستش کن» (0035_ai_explain) ---------- */
 /** one explanation of a customer-visible error, cached by (user, resource, error) for an hour. `actions` are the
@@ -2070,7 +2070,7 @@ export const supportAiThreads = pgTable("support_ai_threads", {
   resolvedAt: ts("resolved_at"),
   firstResponseAi: boolean("first_response_ai").notNull().default(false),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [index("support_ai_threads_ticket_ix").on(t.ticketId)]);
+}, (t) => [index("support_ai_threads_ticket_ix").on(t.ticketId), index("support_ai_threads_chat_id_idx").on(t.chatId)]);
 
 /** AI the platform pays for itself (never a customer's wallet): one row per metered request, by purpose */
 export const platformAiUsage = pgTable("platform_ai_usage", {
@@ -2224,7 +2224,7 @@ export const assistantBotChats = pgTable("assistant_bot_chats", {
   credMark: text("cred_mark").notNull().default(""),
   lastAt: ts("last_at"),
   createdAt: created(),
-}, (t) => [uniqueIndex("assistant_bot_chats_chat_uq").on(t.kind, t.chatId), index("assistant_bot_chats_user_ix").on(t.userId, t.accountId)]);
+}, (t) => [uniqueIndex("assistant_bot_chats_chat_uq").on(t.kind, t.chatId), index("assistant_bot_chats_user_ix").on(t.userId, t.accountId), index("assistant_bot_chats_account_id_idx").on(t.accountId), index("assistant_bot_chats_notify_channel_id_idx").on(t.notifyChannelId), index("assistant_bot_chats_thread_id_idx").on(t.threadId)]);
 
 /** an inline «تأیید / لغو» button: the short opaque id in callback_data maps to the sealed one-time confirm token,
     bound to the chat, the person and the account; single use and expiring with the proposal */
@@ -2240,7 +2240,7 @@ export const assistantBotButtons = pgTable("assistant_bot_buttons", {
   expiresAt: ts("expires_at").notNull(),
   usedAt: ts("used_at"),
   createdAt: created(),
-}, (t) => [index("assistant_bot_buttons_action_ix").on(t.actionId)]);
+}, (t) => [index("assistant_bot_buttons_action_ix").on(t.actionId), index("assistant_bot_buttons_account_id_idx").on(t.accountId), index("assistant_bot_buttons_user_id_idx").on(t.userId)]);
 
 /* ---------- «پرسش از دیتابیس» (natural-language database queries) ---------- */
 /** questions and queries per database, with saved ones; never any result rows */
@@ -2417,7 +2417,7 @@ export const watchChecks = pgTable("watch_checks", {
   cost: real("cost").notNull().default(0),
   charged: money("charged").notNull().default(0),
   createdAt: created(),
-}, (t) => [index("watch_checks_res_ix").on(t.resourceKind, t.resourceId, t.createdAt), index("watch_checks_at_ix").on(t.createdAt)]);
+}, (t) => [index("watch_checks_res_ix").on(t.resourceKind, t.resourceId, t.createdAt), index("watch_checks_at_ix").on(t.createdAt), index("watch_checks_user_id_idx").on(t.userId)]);
 
 /** the uptime ping, one row per plan per minute (kept 35 days) */
 export const watchPings = pgTable("watch_pings", {
