@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { GLASS } from "@/lib/cls";
+import { ADDRESS_EN, COMPANY, TEL } from "@/content/company";
 import { EMAIL } from "@/lib/seo";
 import { Logo, VirguleLink } from "../brand";
 import { Icon } from "../icon";
@@ -42,7 +43,8 @@ export function EnFooter() {
           <h2 className="font-extrabold mb-3">Contact</h2>
           <ul className="space-y-2 text-white/60">
             <li><a href={"mailto:" + EMAIL} className="hover:text-white">{EMAIL}</a></li>
-            <li>Valiasr St, Tehran, Iran</li>
+            {COMPANY.phone && <li><a href={TEL} className="hover:text-white">{COMPANY.phone}</a></li>}
+            <li>{ADDRESS_EN}</li>
             <li>24/7 support in Persian and English</li>
           </ul>
         </div>

@@ -3,19 +3,21 @@ import { ContactForm } from "@/components/site/contact-form";
 import { PageHeader } from "@/components/site/page-header";
 import { Icon } from "@/components/icon";
 import { Card, IconTile } from "@/components/ui";
+import { ADDRESS_FA, COMPANY, TEL } from "@/content/company";
 import { GLASS } from "@/lib/cls";
 import { breadcrumbLd, EMAIL, ORG_ID, pageMeta, SITE_URL } from "@/lib/seo";
 
 export const metadata = pageMeta({
   title: "تماس با گره",
-  description: "تماس با فروش و پشتیبانی فنی گره: ایمیل support@gereh.net، تیکت از پنل کاربری و دفتر مرکزی در خیابان ولیعصر تهران.",
+  description: "تماس با فروش و پشتیبانی فنی گره: ایمیل " + EMAIL + "، تیکت از پنل کاربری و دفتر مرکزی در " + COMPANY.address.fa.street + " " + COMPANY.address.fa.city + ".",
   path: "/contact",
 });
 
 const CARDS: [string, string, string, string, string?][] = [
-  ["mail", "ایمیل", "support@gereh.net", "پاسخ زیر یک ساعت", "mailto:support@gereh.net"],
+  ["mail", "ایمیل", EMAIL, "پاسخ زیر یک ساعت", "mailto:" + EMAIL],
+  ...(COMPANY.phone ? [["phone", "تلفن", COMPANY.phone, COMPANY.hours.fa, TEL] as [string, string, string, string, string]] : []),
   ["message-circle", "تیکت", "از پنل کاربری", "سریع‌ترین مسیر فنی", "/panel/tickets"],
-  ["map-pin", "دفتر مرکزی", "تهران، خیابان ولیعصر", "شنبه تا چهارشنبه، ۹ تا ۱۸"],
+  ["map-pin", "دفتر مرکزی", COMPANY.address.fa.city + "، " + COMPANY.address.fa.street, COMPANY.hours.fa],
 ];
 
 export default function ContactPage() {
@@ -24,7 +26,7 @@ export default function ContactPage() {
       <JsonLd data={[breadcrumbLd([["تماس با ما", "/contact"]]), { "@type": "ContactPage", name: "تماس با گره", url: SITE_URL + "/contact", about: { "@id": ORG_ID }, email: EMAIL }]} />
       <PageHeader icon="message-circle" crumb="تماس با ما" title="با ما در تماس باشید" sub="سؤال فروش، مشاوره فنی یا همکاری؛ یک نفر از تیم ما که موضوع را می‌شناسد جواب می‌دهد." />
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <ul className="grid sm:grid-cols-3 gap-4 mb-10">
+        <ul className={"grid gap-4 mb-10 " + (CARDS.length > 3 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3")}>
           {CARDS.map(([ic, t, v, s, href]) => {
             const body = (
               <>
@@ -50,8 +52,8 @@ export default function ContactPage() {
               <text x="215" y="110" fill="rgba(255,255,255,.7)" fontSize="12">خیابان ولیعصر</text>
             </svg>
             <address className="not-italic mt-5 space-y-3 text-sm">
-              <div className="flex items-center gap-2.5 text-white/70"><Icon name="map-pin" size={16} className="acc" />تهران، خیابان ولیعصر، بالاتر از پارک ساعی</div>
-              <div className="flex items-center gap-2.5 text-white/70"><Icon name="clock" size={16} className="acc" />شنبه تا چهارشنبه، ۹ تا ۱۸</div>
+              <div className="flex items-center gap-2.5 text-white/70"><Icon name="map-pin" size={16} className="acc" />{ADDRESS_FA}{COMPANY.postalCode && "، کد پستی " + COMPANY.postalCode}</div>
+              <div className="flex items-center gap-2.5 text-white/70"><Icon name="clock" size={16} className="acc" />{COMPANY.hours.fa}</div>
             </address>
           </Card>
         </div>

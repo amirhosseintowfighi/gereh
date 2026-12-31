@@ -1,5 +1,6 @@
 /* Account extras: 2FA recovery codes, Web Push delivery (VAPID, payload-less: the service worker
    fetches the newest notification itself) and custom team roles layered on the fixed ones. */
+import { COMPANY } from "@/content/company";
 import "server-only";
 import { createPrivateKey, randomInt, sign } from "node:crypto";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
@@ -60,7 +61,7 @@ export function vapidJwt(aud: string, now = Math.floor(Date.now() / 1000)) {
   if (pub.length !== 65 || !d) return null;
   const key = createPrivateKey({ key: { kty: "EC", crv: "P-256", d, x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33)) }, format: "jwk" });
   const head = b64u(Buffer.from(JSON.stringify({ typ: "JWT", alg: "ES256" })));
-  const body = b64u(Buffer.from(JSON.stringify({ aud, exp: now + 12 * 3600, sub: process.env.VAPID_SUBJECT || "mailto:hello@gereh.net" })));
+  const body = b64u(Buffer.from(JSON.stringify({ aud, exp: now + 12 * 3600, sub: process.env.VAPID_SUBJECT || "mailto:" + COMPANY.email })));
   const sig = sign("sha256", Buffer.from(head + "." + body), { key, dsaEncoding: "ieee-p1363" });
   return head + "." + body + "." + b64u(sig);
 }

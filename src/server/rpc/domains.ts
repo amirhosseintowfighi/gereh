@@ -1,5 +1,6 @@
 /* Domains: DNS records (all types, CDN proxy flag, zone files, DNSSEC, one-click sets), WHOIS,
    transfers in and out, the per-domain CDN and traffic alerts. Every method is scoped to the owner. */
+import { COMPANY } from "@/content/company";
 import "server-only";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -270,7 +271,7 @@ export const domainsRpc = {
     });
     if (!ok) fail("برای انتقال به " + toman(t!.transfer) + " موجودی نیاز است؛ کیف پول را شارژ کنید.", 402);
     await logActivity(ctx.db, a.uid, "arrow-left-right", "درخواست انتقال دامنه " + domain, ctx.ip);
-    await enqueue(ctx.db, "notify.send", { to: process.env.CONTACT_INBOX || "hello@gereh.net", subject: "درخواست انتقال دامنه: " + domain, text: a.user.name + " <" + a.user.email + "> انتقال " + domain + " را درخواست کرد؛ از بخش مدیریت دامنه‌ها تأیید کنید." });
+    await enqueue(ctx.db, "notify.send", { to: process.env.CONTACT_INBOX || COMPANY.email, subject: "درخواست انتقال دامنه: " + domain, text: a.user.name + " <" + a.user.email + "> انتقال " + domain + " را درخواست کرد؛ از بخش مدیریت دامنه‌ها تأیید کنید." });
     return tid;
   }),
   "domains.cancelTransfer": method(z.tuple([id]), async (ctx, [tid]) => {

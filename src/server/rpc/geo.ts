@@ -1,4 +1,5 @@
 import "server-only";
+import { COMPANY } from "@/content/company";
 import { randomBytes } from "node:crypto";
 import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -73,7 +74,7 @@ export const geoMethods = {
     const [zone] = await ctx.db.select().from(geoZones).where(eq(geoZones.id, id));
     await syncZone(ctx.db, zone);
     await enqueue(ctx.db, "geo.ns", { zoneId: id });
-    if (plan.sync !== "none") await enqueue(ctx.db, "notify.send", { to: process.env.CONTACT_INBOX || "hello@gereh.net", subject: "Geo DNS مدیریت‌شده جدید: " + domain, text: a.user.name + " <" + a.user.email + "> پلن " + plan.name + " را برای " + domain + " خرید؛ راه‌اندازی سرور خارج و همگام‌سازی را هماهنگ کنید." });
+    if (plan.sync !== "none") await enqueue(ctx.db, "notify.send", { to: process.env.CONTACT_INBOX || COMPANY.email, subject: "Geo DNS مدیریت‌شده جدید: " + domain, text: a.user.name + " <" + a.user.email + "> پلن " + plan.name + " را برای " + domain + " خرید؛ راه‌اندازی سرور خارج و همگام‌سازی را هماهنگ کنید." });
     await logActivity(ctx.db, a.uid, "globe", "ثبت Geo DNS برای " + domain, ctx.ip);
     return id;
   }),

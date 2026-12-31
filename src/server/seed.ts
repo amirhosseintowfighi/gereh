@@ -22,6 +22,7 @@ import { seal } from "./secrets";
 import { HOSTING, LOCS, OSES, TLDS, VPS, type Plan } from "@/lib/catalog";
 import { AI_MODELS, rulePrice } from "@/lib/ai";
 import { fa, hashStr } from "@/lib/format";
+import { COMPANY } from "@/content/company";
 import { faDate, parseJalali } from "@/lib/jalali";
 import type { DB } from "./db/client";
 import * as t from "./db/schema";
@@ -31,7 +32,7 @@ import { randomSecret, sha256 } from "./util";
 
 export const DEMO_PASSWORD = "Demo1234!";
 export const DEFAULT_SETTINGS = {
-  siteName: "گره", supportEmail: "support@gereh.net", supportPhone: "", registration: true, maintenance: false, tax: 10,
+  siteName: "گره", supportEmail: COMPANY.email, supportPhone: "", registration: true, maintenance: false, tax: 10,
   gateways: { zarinpal: true, idpay: true, isunnymoney: true, wallet: true, crypto: false } as Record<string, boolean>,
   smsProvider: "کاوه‌نگار", smsKeySet: false, smtpHost: "smtp.gereh.net", smtpPort: 587,
   /** % of a referred customer's paid invoices credited to the referrer during their first year */
