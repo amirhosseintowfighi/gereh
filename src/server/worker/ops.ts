@@ -13,6 +13,7 @@ import { virt } from "../virt/driver";
 import { relayoutBusy } from "../virt/layout";
 import { confirmFromPoll, pendingPower, purgePower } from "../virt/power";
 import { quotaOf } from "../virt/sync";
+import { sweepUploads } from "../uploads";
 import { rid } from "../util";
 
 /** every 5 minutes: one batched status call per 50 VPSs. Samples are stored (and rolled up per hour for the
@@ -137,6 +138,7 @@ export async function notifySend(db: DB, p: NotifyPayload) {
 
 export const purgeOld = async (db: DB) => {
   await purgeCredentials(db);
+  await sweepUploads(db);
   await db.delete(activity).where(lt(activity.createdAt, new Date(Date.now() - 365 * 86400_000)));
   await db.delete(notifications).where(and(eq(notifications.read, true), lt(notifications.createdAt, new Date(Date.now() - 90 * 86400_000))));
   await db.delete(chats).where(and(eq(chats.status, "closed"), lt(chats.lastAt, new Date(Date.now() - 180 * 86400_000))));
