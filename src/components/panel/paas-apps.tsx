@@ -593,8 +593,9 @@ function AppSettings({ app }: { app: PaasApp }) {
           <Card title="استقرار خودکار با push" icon="code-xml">
             <div className="flex items-center justify-between text-sm mb-3"><span>استقرار خودکار شاخه <b dir="ltr">{app.gitBranch}</b></span><Switch on={app.autoDeploy} onChange={async (v) => { await api.paas.updateApp(app.id, { autoDeploy: v }); }} label="استقرار خودکار" /></div>
             <div className="flex items-center justify-between gap-3 text-sm mb-3"><span>پیش‌نمایش خودکار برای push به شاخه‌های دیگر<span className="block text-[11px] text-white/50">روی <span dir="ltr">{app.previewUrl.replace("https://", "")}</span>؛ هزینه یک نمونه اضافه تا وقتی فعال است</span></span><Switch on={app.previews} onChange={async (v) => { await api.paas.updateApp(app.id, { previews: v }); }} label="پیش‌نمایش خودکار" /></div>
-            <Field label="Webhook URL" hint="در GitHub: Settings › Webhooks › Add webhook (Content type: application/json، رویداد push). در GitLab: Settings › Webhooks › Push events."><CopyText text={app.hookUrl} className="font-mono text-[11px] break-all" /></Field>
-            <AsyncButton className={BTN_G + BTN_SM + " mt-3"} confirmText="آدرس فعلی از کار می‌افتد و باید در مخزن آدرس جدید را ثبت کنید. ادامه؟" onClick={async () => { await api.paas.regenHook(app.id); notify("آدرس جدید ساخته شد", "key-round"); }}>ساخت توکن جدید</AsyncButton>
+            <Field label="Webhook URL" hint="در GitHub: Settings › Webhooks › Add webhook (Content type: application/json، رویداد push). در GitLab: Settings › Webhooks › Push events."><CopyText text={app.hookUrl.split("?")[0]} className="font-mono text-[11px] break-all" /></Field>
+            <Field label="Secret" hint="در GitHub و Gitea در کادر Secret و در GitLab در کادر Secret token بگذارید. آدرس‌هایی که قبلا با ‎?token=‎ ثبت کرده‌اید کار می‌کنند."><CopyText text={new URLSearchParams(app.hookUrl.split("?")[1]).get("token") ?? ""} className="font-mono text-[11px] break-all" /></Field>
+            <AsyncButton className={BTN_G + BTN_SM + " mt-3"} confirmText="Secret فعلی از کار می‌افتد و باید مقدار جدید را در مخزن ثبت کنید. ادامه؟" onClick={async () => { await api.paas.regenHook(app.id); notify("Secret جدید ساخته شد", "key-round"); }}>ساخت توکن جدید</AsyncButton>
           </Card>
         )}
         <CiTemplates app={app} />

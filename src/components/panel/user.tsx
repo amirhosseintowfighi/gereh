@@ -1,5 +1,6 @@
 "use client";
 import { AdvisorWidget } from "./advisor";
+import { useFlash } from "@/components/use-flash";
 import { MonitorWidget } from "./monitor";
 import { OnboardingCard } from "./onboarding";
 import { ContactFields } from "./contact";
@@ -254,6 +255,7 @@ export function InvoiceModal({ inv, onClose, onPay }: { inv: Invoice | null; onC
 }
 
 export function UserBilling() {
+  const flash = useFlash();
   const db = useDB(); const myId = useMyId();
   const { notify } = useApp();
   const params = useSearchParams();
@@ -279,7 +281,7 @@ export function UserBilling() {
       <PageTitle title="صورتحساب و کیف پول" sub="پرداخت‌ها، صورتحساب‌ها و تراکنش‌های حساب" />
       {(params.get("paid") || params.get("failed") || params.get("pending")) && (
         <div role="status" className={"mb-6 rounded-2xl border p-4 text-sm flex gap-3 " + (params.get("paid") ? "border-emerald-300/30 bg-emerald-400/[0.08] text-emerald-100" : params.get("pending") ? "border-amber-300/30 bg-amber-400/[0.08] text-amber-100" : "border-rose-300/30 bg-rose-400/[0.08] text-rose-100")}>
-          <Icon name={params.get("paid") ? "circle-check" : params.get("pending") ? "clock" : "circle-alert"} size={18} />{params.get("msg") || (params.get("paid") ? "پرداخت انجام شد." : params.get("pending") ? "پرداخت در حال تأیید است." : "پرداخت انجام نشد.")}
+          <Icon name={params.get("paid") ? "circle-check" : params.get("pending") ? "clock" : "circle-alert"} size={18} />{flash || (params.get("paid") ? "پرداخت انجام شد." : params.get("pending") ? "پرداخت در حال تأیید است." : "پرداخت انجام نشد.")}
         </div>
       )}
       <div className="grid sm:grid-cols-3 gap-4 mb-4">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/server/ctx";
 import { SITE_URL } from "@/lib/seo";
+import { withFlash } from "@/server/flash";
 import { completePayment } from "@/server/rpc/billing";
 
 /** the bank redirects the customer here (GET or POST); we verify server-to-server, then send them to billing */
@@ -22,8 +23,7 @@ async function handle(req: Request, gateway: string) {
   // customer goes back to the site's public address (NEXT_PUBLIC_SITE_URL) whenever it is configured
   const dest = new URL("/panel/billing", process.env.NEXT_PUBLIC_SITE_URL ? SITE_URL : url.origin);
   dest.searchParams.set(ok ? "paid" : pending ? "pending" : "failed", "1");
-  dest.searchParams.set("msg", message);
-  return NextResponse.redirect(dest, 303);
+  return withFlash(NextResponse.redirect(dest, 303), message);
 }
 
 export async function GET(req: Request, { params }: RouteContext<"/api/pay/callback/[gateway]">) { return handle(req, (await params).gateway); }
