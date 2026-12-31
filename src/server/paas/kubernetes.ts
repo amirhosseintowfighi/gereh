@@ -151,15 +151,31 @@ const prune = (apiVersion: string, kind: string, ns: string, name: string) => de
 export const get = (apiVersion: string, kind: string, ns: string, name: string) => k8s("GET", pathOf(apiVersion, kind, ns, name));
 
 /* ---------- manifests (exported for tests) ---------- */
+/** ranges a customer's containers may not reach: the nodes' and other customers' private networks, and cloud metadata */
+const PRIVATE_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"];
+const PRIVATE_V6 = ["fc00::/7", "fe80::/10"];
+/** private addresses apps do need (e.g. a shared outbound proxy on the internal network): PAAS_EGRESS_ALLOW=10.0.0.5/32,… */
+const egressAllow = () => (process.env.PAAS_EGRESS_ALLOW || "").split(",").map((x) => x.trim()).filter((x) => /^[0-9a-f.:]+\/\d{1,3}$/i.test(x));
+
 export function namespaceObjects(userId: string): Obj[] {
   const c = cfg(), ns = nsOf(userId);
+  const inNs = (name: string) => ({ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": name } } });
   const out: Obj[] = [
     { apiVersion: "v1", kind: "Namespace", metadata: { name: ns, labels: { "app.kubernetes.io/managed-by": FM, "gereh.net/user": dns1123(userId), "pod-security.kubernetes.io/enforce": "baseline" } } },
     { apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy", metadata: { name: "isolate", namespace: ns }, spec: {
-      podSelector: {}, policyTypes: ["Ingress"],
-      ingress: [{ from: [{ podSelector: {} }, { namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": c.ingressNs } } }, { namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": c.system } } }] }],
+      podSelector: {}, policyTypes: ["Ingress", "Egress"],
+      ingress: [{ from: [{ podSelector: {} }, inNs(c.ingressNs), inNs(c.system)] }],
+      egress: [
+        { to: [inNs("kube-system")], ports: [{ protocol: "UDP", port: 53 }, { protocol: "TCP", port: 53 }] },
+        // its own pods; the ingress (an app calling its own domain is sent straight there); backups storage and the
+        // shared proxy in the platform namespace, whose own policies decide what they accept
+        { to: [{ podSelector: {} }, inNs(c.ingressNs), inNs(c.system)] },
+        { to: [{ ipBlock: { cidr: "0.0.0.0/0", except: PRIVATE_V4 } }, { ipBlock: { cidr: "::/0", except: PRIVATE_V6 } }, ...egressAllow().map((cidr) => ({ ipBlock: { cidr } }))] },
+      ],
     } },
     { apiVersion: "v1", kind: "LimitRange", metadata: { name: "defaults", namespace: ns }, spec: { limits: [{ type: "Container", default: { cpu: "250m", memory: "256Mi" }, defaultRequest: { cpu: "50m", memory: "64Mi" } }] } },
+    // plans already bound CPU, memory and disk; this only stops a runaway number of objects from filling the cluster
+    { apiVersion: "v1", kind: "ResourceQuota", metadata: { name: "limits", namespace: ns }, spec: { hard: { pods: process.env.PAAS_NS_PODS || "150", persistentvolumeclaims: "100", "count/jobs.batch": "300", "services.loadbalancers": "0" } } },
   ];
   if (c.pullSecret) out.push({ apiVersion: "v1", kind: "Secret", metadata: { name: "gereh-registry", namespace: ns }, type: "kubernetes.io/dockerconfigjson", data: { ".dockerconfigjson": c.pullSecret } });
   return out;

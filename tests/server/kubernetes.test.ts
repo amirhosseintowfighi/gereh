@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AppSpec, DbSpec } from "@/server/paas/driver";
 import type { ComposeService } from "@/server/paas/compose";
-import { appObjects, buildJob, dbObjects, dumpCommand, KubernetesDriver, nsOf, parseCpu, parseMem, redisRestoreScript, restoreCommand, serviceObjects } from "@/server/paas/kubernetes";
+import { appObjects, buildJob, dbObjects, dumpCommand, KubernetesDriver, namespaceObjects, nsOf, parseCpu, parseMem, redisRestoreScript, restoreCommand, serviceObjects } from "@/server/paas/kubernetes";
 
 /* a tiny fake API server: records requests, answers from a per-path table */
 type Hit = { method: string; path: string; type: string; auth: string; body: unknown };
@@ -139,6 +139,23 @@ describe("kubernetes manifests", () => {
     expect(redisRestoreScript).toContain("config set appendonly yes");
   });
 
+  it("a customer's namespace reaches the internet, its own pods and the platform, never a private network (SEC-05)", () => {
+    const by = (kind: string) => namespaceObjects("u1").find((o) => o.kind === kind)!.spec as any;
+    const net = by("NetworkPolicy");
+    expect(net.policyTypes).toEqual(["Ingress", "Egress"]);
+    const blocks = net.egress.flatMap((r: any) => r.to).filter((t: any) => t.ipBlock).map((t: any) => t.ipBlock);
+    expect(blocks.map((b: any) => b.cidr)).toEqual(["0.0.0.0/0", "::/0"]);
+    expect(blocks[0].except).toEqual(expect.arrayContaining(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]));
+    expect(blocks[1].except).toEqual(expect.arrayContaining(["fc00::/7", "fe80::/10"]));
+    // DNS is the only thing open in kube-system
+    const dns = net.egress.filter((r: any) => JSON.stringify(r.to).includes("kube-system"));
+    expect(dns).toHaveLength(1);
+    expect(dns[0].ports).toEqual([{ protocol: "UDP", port: 53 }, { protocol: "TCP", port: 53 }]);
+    process.env.PAAS_EGRESS_ALLOW = "10.20.0.5/32, nonsense";
+    try { expect(JSON.stringify(by("NetworkPolicy").egress)).toContain('{"ipBlock":{"cidr":"10.20.0.5/32"}}'); expect(JSON.stringify(by("NetworkPolicy"))).not.toContain("nonsense"); } finally { delete process.env.PAAS_EGRESS_ALLOW; }
+    expect(by("ResourceQuota").hard).toMatchObject({ "services.loadbalancers": "0" });
+  });
+
   it("parses metrics-server quantities", () => {
     expect(parseCpu("250m")).toBe(0.25);
     expect(parseCpu("500000000n")).toBe(0.5);
@@ -154,7 +171,7 @@ describe("kubernetes driver over HTTP", () => {
     const patches = hits.filter((h) => h.method === "PATCH");
     expect(patches.every((h) => h.type === "application/apply-patch+yaml" && h.path.includes("fieldManager=gereh&force=true"))).toBe(true);
     expect(hits.every((h) => h.auth === "Bearer test-token")).toBe(true);
-    expect(patches.map((h) => (h.body as { kind: string }).kind)).toEqual(["Namespace", "NetworkPolicy", "LimitRange", "Service", "Secret", "Deployment", "Ingress", "PodDisruptionBudget"]);
+    expect(patches.map((h) => (h.body as { kind: string }).kind)).toEqual(["Namespace", "NetworkPolicy", "LimitRange", "ResourceQuota", "Service", "Secret", "Deployment", "Ingress", "PodDisruptionBudget"]);
     expect(hits.some((h) => h.method === "DELETE" && h.path.startsWith("/apis/autoscaling/v2/namespaces/gereh-u-u1/horizontalpodautoscalers/shop"))).toBe(true);
     hits = [];
     await d.release(app(), "img:2", "dep-2");
