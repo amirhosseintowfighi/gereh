@@ -4,7 +4,7 @@ import { EnFaq, EnPlans, ORDER_NOTE } from "@/components/site/en-plans";
 import { VPS } from "@/lib/catalog";
 import { ORG_ID, pageMetaEn, SITE_URL } from "@/lib/seo";
 
-export const metadata = pageMetaEn({ title: "NVMe cloud servers (VPS)", description: "Linux and Windows cloud servers on NVMe storage in Tehran, Isfahan, Frankfurt and Amsterdam. Ready in under a minute, hourly or monthly billing, snapshots, backups and an API.", path: "/en/vps", fa: "/vps" });
+export const metadata = pageMetaEn({ title: "NVMe cloud servers (VPS)", description: "Linux and Windows cloud servers on NVMe in Tehran, Isfahan, Frankfurt and Amsterdam. Ready in under a minute, hourly or monthly billing, backups and an API.", path: "/en/vps", fa: "/vps" });
 
 const ROWS: [string, "cpu" | "ram" | "disk" | "traffic" | "port" | "ipv4" | "snap" | "backup"][] = [["CPU", "cpu"], ["Memory", "ram"], ["Storage", "disk"], ["Traffic", "traffic"], ["Port", "port"], ["IPv4", "ipv4"], ["Snapshots", "snap"], ["Backups", "backup"]];
 const FAQ: [string, string][] = [

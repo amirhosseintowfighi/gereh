@@ -4,9 +4,13 @@
 import "server-only";
 import { and, eq, lte, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { schedules } from "../db/schema";
+import { sealSecrets } from "../db/sealed";
+import { schedules, users } from "../db/schema";
 import { claim, complete, enqueue, heartbeat, openPayload, redact, retry, secretValues, type JobType } from "../jobs";
-import { sweepRateLimits } from "../auth";
+import { rateLimit, sweepRateLimits } from "../auth";
+import { alertStaff } from "../bots/staff";
+import { sweepUploads } from "../uploads";
+import { notify } from "../util";
 import { aiConfig, syncOpenRouter } from "../ai/openrouter";
 import { onOpenRouter } from "../ai/provider";
 import { hourly, overdue, reminders, renewals } from "./billing";
@@ -46,7 +50,8 @@ const handlers: Record<JobType, Handler> = {
   "billing.hourly": (db) => hourly(db),
   "usage.collect": async (db) => { await collectUsage(db); await usageAlerts(db); },
   "usage.alerts": (db) => usageAlerts(db),
-  "virt.reconcile": async (db) => { await reconcile(db); await purgeOld(db); await sweepRateLimits(db); },
+  // first the housekeeping that needs nothing outside: it must run even while Virtualizor is down
+  "virt.reconcile": async (db) => { await sealSecrets(db); await sweepUploads(db); await reconcile(db); await purgeOld(db); await sweepRateLimits(db); },
   "virt.sync": (db, p) => virtSync(db, p as never),
   "virt.power": (db, p) => confirmPower(db, p as never),
   "virt.relayout": (db, p) => runRelayout(db, p as never),
@@ -174,6 +179,15 @@ export const LANES: { name: string; size: number; filter: { only?: JobType[]; ex
   { name: "background", size: size("WORKER_BACKGROUND", 2), filter: { only: PERIODIC } },
 ];
 
+/** a job that will not run again needs a person: the owners are told, once an hour per kind of job. The error itself
+    stays in the queue («sudo gereh jobs»), since it may name customers. */
+async function tellDeadJob(db: DB, type: string) {
+  try { await rateLimit(db, "deadjob:" + type, 1, 3600); } catch { return; }
+  const text = "کار پس‌زمینه " + type + " پس از چند تلاش ناموفق ماند و دیگر اجرا نمی‌شود. جزئیات روی سرور: sudo gereh jobs";
+  for (const u of await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.staffRole, "owner")))) await notify(db, u.id, "circle-alert", text);
+  if (type !== "bot.staff") await alertStaff(db, { area: "settings:view", text: "⚠️ " + text });
+}
+
 /** runs one claimed job within its time limit, renewing its lock every minute while it runs */
 async function runJob(db: DB, job: Awaited<ReturnType<typeof claim>>[number]) {
   const beat = setInterval(() => { heartbeat(db, job.id).catch(() => {}); }, 60_000);
@@ -187,6 +201,7 @@ async function runJob(db: DB, job: Awaited<ReturnType<typeof claim>>[number]) {
     const text = redact(e instanceof Error ? e.stack || e.message : String(e), secrets);
     const dead = await retry(db, job.id, job.attempts, text, NO_RETRY.has(job.type as JobType));
     console.error("[worker] " + job.type + " #" + job.id + (dead ? " failed permanently" : " will retry"), secrets.length ? text : e);
+    if (dead) await tellDeadJob(db, job.type).catch((x) => console.error("[worker] dead job notice", x));
   } finally {
     clearInterval(beat);
   }
@@ -204,6 +219,12 @@ export async function drain(db: DB, max = 100, filter: { only?: JobType[]; excep
   }
   return ran;
 }
+
+/** when the worker loop last came round; on globalThis because the server start-up and the routes are separate bundles */
+const beat = globalThis as typeof globalThis & { __gerehWorkerTick?: number };
+export const workerTicked = (at = Date.now()) => { beat.__gerehWorkerTick = at; };
+/** true while the loop ran within the last two minutes; also true where this process runs no worker (WORKER=0) */
+export const workerAlive = () => process.env.WORKER === "0" || Date.now() - (beat.__gerehWorkerTick ?? 0) < 120_000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
 export function startWorker(getDb: () => Promise<DB>, everyMs = 5000) {
@@ -227,6 +248,7 @@ export function startWorker(getDb: () => Promise<DB>, everyMs = 5000) {
       const db = await getDb();
       await tickSchedule(db);
       kick(db);
+      workerTicked();
     } catch (e) {
       console.error("[worker] tick failed", e);
     } finally {

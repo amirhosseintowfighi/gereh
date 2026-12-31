@@ -194,7 +194,7 @@ export function HostingPlans() {
         <label htmlFor="bundle-domain" className="text-sm font-bold flex items-center gap-2"><Icon name="globe" size={16} className="acc" />دامنه سایت (اختیاری)</label>
         <div className="mt-3 flex flex-col sm:flex-row gap-3 sm:items-center">
           <input id="bundle-domain" value={domain} onChange={(e) => setDomain(e.target.value)} dir="ltr" placeholder="mybrand.ir" aria-invalid={!!domainErr}
-            className="flex-1 h-11 rounded-xl bg-black/20 border border-white/15 focus:border-white/40 outline-none px-3 text-start" />
+            className="h-11 sm:flex-1 rounded-xl bg-black/20 border border-white/15 focus:border-white/40 outline-none px-3 text-start" />
           <label className="flex items-center gap-2 text-sm text-white/75 cursor-pointer"><input type="checkbox" checked={register} onChange={(e) => setRegister(e.target.checked)} className="accent-white" />دامنه را هم ثبت کن</label>
         </div>
         {domainErr ? <div role="alert" className="text-xs text-rose-300 mt-2">{domainErr}</div>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { SITE_URL } from "@/lib/seo";
 import { createSession } from "@/server/auth";
 import { context } from "@/server/ctx";
+import { withFlash } from "@/server/flash";
 import { finishGoogle, holdForTwofa } from "@/server/google";
 import { AppError, logActivity } from "@/server/util";
 
@@ -15,7 +16,8 @@ export async function GET(req: Request) {
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
     return NextResponse.redirect(u, 303);
   };
-  if (url.searchParams.get("error")) return back("/auth", { error: "ورود با گوگل لغو شد." });
+  const failed = (text: string) => withFlash(back("/auth", { error: "google" }), text);
+  if (url.searchParams.get("error")) return failed("ورود با گوگل لغو شد.");
   try {
     const ctx = await context();
     const r = await finishGoogle(ctx.db, url.searchParams.get("state") ?? "", url.searchParams.get("code") ?? "");
@@ -32,6 +34,6 @@ export async function GET(req: Request) {
     return back(r.next ?? (r.user.role === "admin" ? "/admin" : "/panel"));
   } catch (e) {
     if (!(e instanceof AppError)) console.error("[google] callback", e);
-    return back("/auth", { error: e instanceof AppError ? e.message : "ورود با گوگل ممکن نشد؛ دوباره تلاش کنید." });
+    return failed(e instanceof AppError ? e.message : "ورود با گوگل ممکن نشد؛ دوباره تلاش کنید.");
   }
 }

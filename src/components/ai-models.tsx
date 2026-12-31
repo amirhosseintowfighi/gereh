@@ -1,14 +1,13 @@
 "use client";
 /* The AI model catalog (hundreds of OpenRouter models): search, kind and vendor filters, sorting and a page
    at a time. Shared by the public page (/ai-api#pricing) and the customer panel. */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AI_KIND_LABEL, AI_KIND_PATH, AI_KIND_PRICE, AI_KINDS, vendorName, type AiKind } from "@/lib/ai";
+import { unpackModels, type CatalogModel } from "@/lib/ai-catalog";
 import { INPUT_BASE } from "@/lib/cls";
 import { fa } from "@/lib/format";
 import { Icon } from "./icon";
 import { CopyText, Select } from "./ui-client";
-
-export type CatalogModel = { id: string; name: string; vendor: string; kind: AiKind; inPrice: number; outPrice: number; unitPrice: number; context: number; vision: boolean; tools: boolean };
 
 const PAGE = 40;
 const ctxLabel = (n: number) => (!n ? "—" : n >= 1_000_000 ? fa(Math.round(n / 100_000) / 10) + "M" : fa(Math.round(n / 1000)) + "K");
@@ -20,6 +19,12 @@ const SORTS: Record<string, [string, (a: CatalogModel, b: CatalogModel) => numbe
   ctx: ["بیشترین کانتکست", (a, b) => b.context - a.context],
   name: ["نام", (a, b) => a.name.localeCompare(b.name)],
 };
+
+/** the catalog on a server-rendered page: see packModels */
+export function PackedModelCatalog({ packed, idPrefix }: { packed: string; idPrefix?: string }) {
+  const models = useMemo(() => unpackModels(packed), [packed]);
+  return <ModelCatalog models={models} idPrefix={idPrefix} />;
+}
 
 export function ModelCatalog({ models, idPrefix = "cat" }: { models: CatalogModel[]; idPrefix?: string }) {
   const kinds = AI_KINDS.filter((k) => models.some((m) => m.kind === k));

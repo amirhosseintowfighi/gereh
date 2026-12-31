@@ -35,9 +35,12 @@ test.describe("domains", () => {
 
   test("invalid names show a validation error", async ({ page }) => {
     await page.goto("/domains");
-    await page.getByLabel("نام دامنه").fill("-bad-");
-    await page.getByRole("button", { name: "بررسی", exact: true }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "خط تیره" })).toBeVisible();
+    // a click before React has taken the form over is lost (or submits it natively), so the step is repeated until it counts
+    await expect(async () => {
+      await page.getByLabel("نام دامنه").fill("-bad-");
+      await page.getByRole("button", { name: "بررسی", exact: true }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "خط تیره" })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
   });
 });
 

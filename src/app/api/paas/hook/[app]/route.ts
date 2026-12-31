@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { rateLimit } from "@/server/auth";
@@ -9,18 +9,24 @@ import { queueDeployment } from "@/server/paas/service";
 
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
-/** POST /api/paas/hook/<app>?token=… — push webhook from GitHub, GitLab or Gitea (token also accepted
-    in X-Gitlab-Token / X-Gereh-Token). Pushes to other branches are acknowledged and ignored. */
+const json = (raw: Buffer): unknown => { try { return JSON.parse(raw.toString("utf8")) ?? {}; } catch { return {}; } };
+
+/** POST /api/paas/hook/<app> — push webhook from GitHub, GitLab or Gitea. The app's secret signs the body
+    (X-Hub-Signature-256: GitHub, Gitea) or comes in X-Gitlab-Token / X-Gereh-Token; addresses with ?token=… from
+    before keep working, but put the secret in access logs. Pushes to other branches are acknowledged and ignored. */
 export async function POST(req: Request, { params }: RouteContext<"/api/paas/hook/[app]">) {
   const { app: appId } = await params;
   const d = await db();
   const token = new URL(req.url).searchParams.get("token") || req.headers.get("x-gitlab-token") || req.headers.get("x-gereh-token") || "";
+  const signature = req.headers.get("x-hub-signature-256") || "";
+  const raw = Buffer.from(await req.arrayBuffer());
   const [app] = await d.select().from(paasApps).where(eq(paasApps.id, appId));
-  if (!app || !token || !same(token, app.hookToken)) return NextResponse.json({ error: "invalid token" }, { status: 403 });
+  const known = !!app?.hookToken && (token ? same(token, app.hookToken) : same(signature, "sha256=" + createHmac("sha256", app.hookToken).update(raw).digest("hex")));
+  if (!app || !known) return NextResponse.json({ error: "invalid token" }, { status: 403 });
   try { await rateLimit(d, "paas-hook:" + app.id, 30, 3600); } catch { return NextResponse.json({ error: "too many deploys" }, { status: 429 }); }
   const event = req.headers.get("x-github-event") || req.headers.get("x-gitlab-event") || req.headers.get("x-gitea-event") || "push";
   if (event === "ping") return NextResponse.json({ ok: true, pong: true });
-  const body = (await req.json().catch(() => ({}))) as { ref?: string; after?: string; checkout_sha?: string; head_commit?: { id?: string; message?: string }; commits?: { id?: string; message?: string }[] };
+  const body = json(raw) as { ref?: string; after?: string; checkout_sha?: string; head_commit?: { id?: string; message?: string }; commits?: { id?: string; message?: string }[] };
   const branch = (body.ref || "").replace(/^refs\/heads\//, "");
   const commit = body.head_commit ?? body.commits?.at(-1);
   const sha = (commit?.id || body.checkout_sha || body.after || "").slice(0, 7);

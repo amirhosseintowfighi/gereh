@@ -32,7 +32,7 @@ app.listen(process.env.PORT || 3000, "0.0.0.0");
 https://<TOKEN>@github.com/acme/shop.git
 \`\`\`
 
-برای استقرار خودکار با هر push، از تب «تنظیمات» اپ آدرس Webhook را کپی کنید و در مخزن ثبت کنید:
+برای استقرار خودکار با هر push، از تب «تنظیمات» اپ آدرس Webhook و Secret را کپی کنید و در مخزن ثبت کنید (در GitHub و Gitea کادر Secret، در GitLab کادر Secret token):
 
 | سرویس | مسیر | رویداد |
 |---|---|---|
@@ -40,7 +40,7 @@ https://<TOKEN>@github.com/acme/shop.git
 | GitLab | Settings › Webhooks | Push events |
 | Gitea | Settings › Webhooks › Gitea | Push |
 
-فقط push روی شاخه تنظیم‌شده استقرار را شروع می‌کند. اگر آدرس Webhook لو رفت، از همان صفحه «ساخت توکن جدید» را بزنید.
+فقط push روی شاخه تنظیم‌شده استقرار را شروع می‌کند. اگر Secret لو رفت، از همان صفحه «ساخت توکن جدید» را بزنید.
 
 ### پوشه یا فایل ZIP
 

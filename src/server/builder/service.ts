@@ -10,7 +10,7 @@ import type { DB } from "../db/client";
 import { aiModels, builderMessages, builderProjects, builderRuns, builderVersions, paasApps, paasDeployments } from "../db/schema";
 import { paas } from "../paas/driver";
 import { appsDomain } from "../paas/service";
-import { AppError, rid } from "../util";
+import { AppError, rid, sha256 } from "../util";
 import { filesAt, saveVersion, type Project, type Run } from "./engine";
 import { quote } from "./deploy";
 
@@ -23,7 +23,8 @@ export async function createProject(db: DB, userId: string, o: { prompt: string;
   const stack = o.stack === "auto" ? guessStack(o.prompt) : o.stack;
   const languageSetting = o.language && o.language !== "auto" ? o.language : "auto";
   const siteLanguage = resolveSiteLanguage({ prompt: o.prompt, setting: languageSetting });
-  await db.insert(builderProjects).values({ id, userId, name: projectName(o.prompt), description: o.prompt.slice(0, 4000), stack, model: o.model || BUILDER_DEFAULT_MODEL, previewToken: randomBytes(24).toString("base64url"), languageSetting, siteLanguage, siteDir: dirOf(siteLanguage) });
+  const previewToken = randomBytes(24).toString("base64url");
+  await db.insert(builderProjects).values({ id, userId, name: projectName(o.prompt), description: o.prompt.slice(0, 4000), stack, model: o.model || BUILDER_DEFAULT_MODEL, previewToken, previewHash: sha256(previewToken), languageSetting, siteLanguage, siteDir: dirOf(siteLanguage) });
   return id;
 }
 

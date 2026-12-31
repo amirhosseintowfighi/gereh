@@ -83,7 +83,7 @@ kubectl -n ingress-nginx get certificate apps-wildcard   # READY=True
 
 | شیء | نام | توضیح |
 |---|---|---|
-| Namespace | `gereh-u-<شناسه کاربر>` | یکی برای هر مشتری، با NetworkPolicy ایزوله و LimitRange |
+| Namespace | `gereh-u-<شناسه کاربر>` | یکی برای هر مشتری، با NetworkPolicy ایزوله، LimitRange و ResourceQuota. اپ‌ها به اینترنت، DNS و پلتفرم می‌رسند، اما نه به شبکه‌های خصوصی و metadata؛ نشانی خصوصی لازم را در `PAAS_EGRESS_ALLOW` بگذارید |
 | Secret | `<اپ>-env` | متغیرهای محیطی (رمزگشایی‌شده فقط همین‌جا) |
 | Deployment | `<اپ>` | rolling update با `maxUnavailable: 0` و readiness روی مسیر سلامت |
 | Service + Ingress | `<اپ>` | میزبان پیش‌فرض با گواهی wildcard؛ دامنه‌های اختصاصی با cert-manager |

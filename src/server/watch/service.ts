@@ -13,6 +13,7 @@ import { builderProjects, kv, paasApps, paasEvents, monitorIncidents, servers, t
 import { demoMode } from "../demo";
 import { enqueue } from "../jobs";
 import { appsDomain, defaultHost } from "../paas/service";
+import { privateTarget, publicGet } from "../net";
 import { AppError, notify, rid } from "../util";
 import { ERROR_RE, gatherFacts, runCheck, type CheckResult } from "./check";
 import { watchQuote, watchSettings } from "./settings";
@@ -165,6 +166,7 @@ export async function watchOptions(ctx: Ctx, kind: WatchKind, id: string, o: { a
   const p = await planOf(ctx.db, kind, id);
   if (!isLive(p)) throw new AppError("پایش پیشرفته برای این سرویس فعال نیست.");
   if (o.uptimeUrl !== undefined && o.uptimeUrl !== "" && !/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(o.uptimeUrl)) throw new AppError("نشانی پینگ باید با http:// یا https:// شروع شود.");
+  if (o.uptimeUrl && (await privateTarget(o.uptimeUrl))) throw new AppError("نشانی پینگ نمی‌تواند داخلی یا خصوصی باشد.");
   await ctx.db.update(watchPlans).set({ ...(o.autoFix !== undefined ? { autoFix: o.autoFix } : {}), ...(o.uptimeUrl !== undefined ? { uptimeUrl: o.uptimeUrl, pingFails: 0, downSince: null } : {}), updatedAt: new Date() }).where(eq(watchPlans.id, p.id));
   return { message: "ذخیره شد." };
 }
@@ -349,8 +351,7 @@ export type Pinger = (url: string) => Promise<{ ok: boolean; ms: number; code: n
 const realPinger: Pinger = async (url) => {
   const t = Date.now();
   try {
-    const r = await fetch(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(10_000), headers: { "user-agent": "GerehUptime/1.0" } });
-    await r.body?.cancel().catch(() => {});
+    const r = await publicGet(url, { headers: { "user-agent": "GerehUptime/1.0" } }); // the customer picks the address: public ones only (SSRF)
     return { ok: r.status < 500, ms: Date.now() - t, code: r.status };
   } catch { return { ok: false, ms: Date.now() - t, code: 0 }; }
 };

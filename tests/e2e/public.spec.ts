@@ -27,6 +27,9 @@ for (const path of PAGES) {
 
       const desc = await page.locator('meta[name="description"]').getAttribute("content");
       expect(desc?.length).toBeGreaterThan(50);
+      // longer ones are cut in search results (SEO-02); a post's title belongs to its author
+      expect(desc!.length).toBeLessThanOrEqual(160);
+      if (!path.startsWith("/blog/")) expect((await page.title()).length).toBeLessThanOrEqual(65);
       const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
       expect(new URL(canonical!).pathname).toBe(path);
       await expect(page.locator('meta[property="og:image"]')).toHaveCount(1);
@@ -68,6 +71,32 @@ test("unknown routes return a real 404 with noindex", async ({ page }) => {
   for (const c of robots) expect(c).toContain("noindex");
 });
 
+test("an unknown address under /en is an English 404", async ({ page }) => {
+  const res = await page.goto("/en/this-page-does-not-exist");
+  expect(res?.status()).toBe(404);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.locator("h1")).toHaveText("Page not found");
+  await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+});
+
+test("text in the address is never shown as our own message", async ({ page }) => {
+  await page.goto("/auth?error=" + encodeURIComponent("با evil.example تماس بگیرید"));
+  await expect(page.getByRole("alert").filter({ hasText: "گوگل" })).toBeVisible();
+  await expect(page.getByText("evil.example")).toHaveCount(0);
+});
+
+test("the security headers, with the CSP in report-only mode", async ({ request }) => {
+  const h = (await request.get("/")).headers();
+  expect(h["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
+  expect(h["content-security-policy-report-only"]).toContain("object-src 'none'");
+  expect(h["content-security-policy"]).toBeUndefined();
+});
+
+test("the sign-in page has its heading in the HTML, and the model catalog travels compactly", async ({ request }) => {
+  expect(await (await request.get("/auth")).text()).toMatch(/<h1[^>]*>ورود به گره/);
+  expect(await (await request.get("/ai-api")).text()).not.toContain("inPrice");
+});
+
 test("robots.txt, sitemap.xml and manifest are served", async ({ request }) => {
   const robots = await (await request.get("/robots.txt")).text();
   expect(robots).toContain("Disallow: /panel");
@@ -77,6 +106,8 @@ test("robots.txt, sitemap.xml and manifest are served", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   for (const p of ["/vps", "/hosting", "/domains"]) expect(sitemap).toContain(p + "</loc>");
   expect(sitemap).not.toContain("/panel");
+  // no page claims to have changed just now (SEO-01)
+  for (const [, at] of sitemap.matchAll(/<lastmod>([^<]+)/g)) expect(Date.now() - Date.parse(at)).toBeGreaterThan(60_000);
 
   const manifest = await (await request.get("/manifest.webmanifest")).json();
   expect(manifest).toMatchObject({ lang: "fa", dir: "rtl" });
@@ -103,7 +134,8 @@ for (const path of ["/en", "/en/vps", "/en/hosting", "/en/domains", "/en/about",
   test(`English page ${path}: LTR, hreflang pair, no errors, accessible`, async ({ page }) => {
     const errors = watchErrors(page);
     expect((await page.goto(path))?.status()).toBe(200);
-    const root = page.locator('div[lang="en"][dir="ltr"]');
+    // the document itself is English (I18N-01), not a Persian page with an English part
+    const root = page.locator('html[lang="en"][dir="ltr"]');
     await expect(root).toHaveCount(1);
     await expect(root.locator("h1")).toHaveCount(1);
     await expect(page).toHaveTitle(/Gereh Cloud$/);

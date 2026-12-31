@@ -64,15 +64,18 @@ sudo bash deploy/install.sh --domain gereh.net --email ops@gereh.net --yes
 | `sudo gereh logs -f` | لاگ زنده برنامه |
 | `sudo gereh update` | دریافت آخرین کد، ساخت نسخه جدید و جابه‌جایی؛ اگر نسخه جدید بالا نیاید، **خودکار به نسخه قبل برمی‌گردد** |
 | `sudo gereh update --ref v1.2.0` | نصب یک شاخه، تگ یا کامیت مشخص |
-| `sudo gereh rollback` | بازگشت دستی به نسخه قبلی |
+| `sudo gereh rollback` | بازگشت دستی به نسخه قبلی (فقط برنامه) |
+| `sudo gereh rollback --with-db` | بازگشت نسخه و پایگاه داده به لحظهٔ پیش از به‌روزرسانی؛ سفارش‌ها و پرداخت‌های بعد از آن حذف می‌شوند |
 | `sudo gereh env` | ویرایش تنظیمات (درگاه پرداخت، پیامک، ایمیل، Virtualizor…) و راه‌اندازی مجدد |
 | `sudo gereh ssl` | صدور یا تمدید دوباره گواهی SSL |
 | `sudo gereh backup` | پشتیبان‌گیری فوری |
+| `sudo gereh restore-test` | آزمایش آخرین پشتیبان در یک پایگاه داده موقت (به سایت دست نمی‌زند) |
+| `sudo gereh upload-nginx` | افزودن مسیرهای بارگذاری فایل بزرگ به Nginx در نصب‌های قدیمی (به‌روزرسانی هم خودکار انجام می‌دهد) |
 | `sudo gereh restore /var/backups/gereh/gereh-….dump` | بازگرداندن پایگاه داده از پشتیبان |
 | `sudo gereh restart` | راه‌اندازی مجدد |
 | `sudo gereh doctor` | عیب‌یابی خودکار: سرویس، Nginx، فایل‌های CSS/JS، DNS و تشخیص کش قدیمی CDN |
 
-قبل از هر به‌روزرسانی، از پایگاه داده پشتیبان گرفته می‌شود و سه نسخه آخر برنامه برای بازگشت نگه داشته می‌شوند. توقف سرویس فقط چند ثانیهٔ راه‌اندازی مجدد است؛ ساخت نسخه جدید در کنار نسخه فعال انجام می‌شود.
+قبل از هر به‌روزرسانی، از پایگاه داده پشتیبان گرفته می‌شود؛ اگر پشتیبان گرفته نشود، به‌روزرسانی انجام نمی‌شود (مگر با `--skip-backup`). سه نسخه آخر برنامه هم برای بازگشت می‌مانند. توقف سرویس فقط چند ثانیهٔ راه‌اندازی مجدد است؛ ساخت نسخه جدید در کنار نسخه فعال انجام می‌شود.
 
 ## اتصال سرویس‌های واقعی
 
@@ -110,7 +113,8 @@ sudo bash deploy/install.sh --domain gereh.net --email ops@gereh.net --yes
 
 ## نکته‌های مهم
 
-- **پشتیبان خارج از سرور:** پشتیبان‌های `/var/backups/gereh` روی همان سرورند. یک نسخه را مرتب به جای دیگری منتقل کنید (مثلاً با `rsync` یا فضای ذخیره‌سازی ابری).
+- **پشتیبان رمزشده و خارج از سرور:** پشتیبان‌های `/var/backups/gereh` روی همان سرورند و تا کلیدی ندهید رمز نمی‌شوند. روی رایانهٔ خودتان (نه سرور) با `gpg --quick-gen-key gereh-backup rsa4096 encr never` کلید بسازید، کلید عمومی را با `gpg --armor --export gereh-backup` بگیرید و در `/etc/gereh-backup.asc` سرور بگذارید. سپس به `/etc/gereh.conf` اضافه کنید: `BACKUP_PUBLIC_KEY=/etc/gereh-backup.asc` و `BACKUP_REMOTE=user@host:/backups` (با کلید SSH کاربر root) یا `BACKUP_REMOTE=rclone:remote:bucket`. **کلید خصوصی را در دو جای امن نگه دارید؛ بدون آن پشتیبان‌ها باز نمی‌شوند.** یک بار هم بازیابی را تمرین کنید: `gpg -d -o gereh.dump gereh-….dump.gpg` و بعد `sudo gereh restore-test gereh.dump`.
+- **پایش بیرونی:** `https://دامنه/api/health` را در یک سرویس پایش بگذارید. کد 503 یعنی پایگاه داده یا کارهای پس‌زمینه از کار افتاده است؛ `"queue":false` یعنی صف بیش از ۳۰ دقیقه عقب است.
 - **دسترسی کند به npm یا GitHub:** با `--npm-registry` آینه npm بدهید. برای مخزن خصوصی، نشانی مخزن را با توکن در `/etc/gereh.conf` بگذارید (`REPO=https://<token>@github.com/…`) یا کد را کلون کنید و اسکریپت را از داخل آن اجرا کنید.
 - **SSL بعد از تنظیم DNS:** اگر هنگام نصب دامنه هنوز به سرور اشاره نمی‌کرد، سایت با http بالا می‌آید. بعد از تنظیم DNS اجرا کنید: `sudo gereh ssl && sudo gereh update`. تمدید گواهی را certbot خودکار انجام می‌دهد.
 - **CDN جلوی سایت:** اگر دامنه پشت ابرآروان یا Cloudflare است، بعد از هر نصب یا به‌روزرسانی کش آن را پاک کنید. Nginx طوری تنظیم شده که CDN صفحه‌ها را طولانی‌مدت نگه ندارد، و فایل‌های CSS/JS نسخه قبلی هم یک نسخه نگه داشته می‌شوند تا صفحه‌های باز خراب نشوند.
@@ -124,5 +128,5 @@ sudo bash deploy/install.sh --domain gereh.net --email ops@gereh.net --yes
 | سایت 502 می‌دهد | `sudo gereh logs -n 100` را ببینید؛ معمولاً تنظیم نادرست در `.env` است |
 | ساخت برنامه ناموفق شد | خروجی آخر خطا نمایش داده می‌شود و نسخه فعلی دست نمی‌خورد؛ لاگ کامل: `/opt/gereh/releases/*/.build.log` |
 | ورود به پنل کار نمی‌کند | روی http بدون SSL باید `COOKIE_SECURE=0` باشد (اسکریپت خودکار تنظیم می‌کند) |
-| بعد از به‌روزرسانی مشکل داریم | `sudo gereh rollback`؛ اگر تغییر پایگاه داده هم مشکل‌ساز بود، `sudo gereh restore` با پشتیبان پیش از به‌روزرسانی |
+| بعد از به‌روزرسانی مشکل داریم | `sudo gereh rollback`؛ اگر تغییر پایگاه داده هم مشکل‌ساز بود، `sudo gereh rollback --with-db` |
 | حذف کامل | `sudo systemctl disable --now gereh && sudo rm -rf /opt/gereh /etc/gereh.conf /etc/systemd/system/gereh.service /etc/nginx/sites-*/gereh /usr/local/bin/gereh /etc/cron.d/gereh-backup` و در صورت نیاز حذف پایگاه داده با `sudo -u postgres dropdb gereh` |

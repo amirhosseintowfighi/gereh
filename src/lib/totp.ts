@@ -38,11 +38,12 @@ export async function totp(secret: string, time = Date.now(), step = 30) {
   return String(bin % 1_000_000).padStart(6, "0");
 }
 
-/** accepts the current code and one step either side for clock drift */
-export async function verifyTotp(secret: string, code: string, time = Date.now()) {
-  for (const d of [-1, 0, 1]) if ((await totp(secret, time + d * 30_000)) === code) return true;
-  return false;
+/** the 30-second step a code belongs to: the current one, or one step either side for clock drift; null when it is wrong */
+export async function totpStep(secret: string, code: string, time = Date.now()) {
+  for (const d of [-1, 0, 1]) if ((await totp(secret, time + d * 30_000)) === code) return Math.floor(time / 30_000) + d;
+  return null;
 }
+export const verifyTotp = async (secret: string, code: string, time = Date.now()) => (await totpStep(secret, code, time)) !== null;
 
 export const otpauthUrl = (secret: string, account: string, issuer = "Gereh") =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;

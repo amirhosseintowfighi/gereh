@@ -8,7 +8,7 @@ import { DEVOPS_PACKAGES, DEVOPS_SERVICES } from "@/content/devops";
 import { BTN_G, BTN_P, GLASS, GLASS_SOFT } from "@/lib/cls";
 import { ORG_ID, pageMetaEn, SITE_URL } from "@/lib/seo";
 
-export const metadata = pageMetaEn({ title: "DevOps services for companies and startups", description: "Gereh's DevOps team builds, automates and runs your infrastructure: CI/CD, Kubernetes, Terraform, monitoring, security, migrations and 24/7 on-call with an SLA, on any provider or on-premise.", path: "/en/devops", fa: "/devops" });
+export const metadata = pageMetaEn({ title: "DevOps services for companies and startups", description: "Gereh's DevOps team builds and runs your infrastructure: CI/CD, Kubernetes, Terraform, monitoring, security and 24/7 on-call with an SLA, on any provider.", path: "/en/devops", fa: "/devops" });
 
 const SERVICES_EN: Record<string, [string, string]> = {
   "ci-cd": ["CI/CD and automated deployment", "From every commit to production: built, tested and reversible."],

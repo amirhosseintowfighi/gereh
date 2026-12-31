@@ -39,12 +39,12 @@ To configure manually instead, copy `.env.example` to `.env` and set at least `D
 ## Architecture
 
 ```
-src/app/(site)          public pages (fa): home, vps, hosting, domains (+ /domains/[tld]), about, contact,
+src/app/(fa)/(site)     public pages (fa): home, vps, hosting, domains (+ /domains/[tld]), about, contact,
                         status, kb (+ articles), docs/api, blog (+ posts, tags, rss.xml), compare, legal pages
-src/app/(en)/en         English public site (lang=en, dir=ltr, hreflang pairs with the Persian pages)
-src/app/(auth)          /auth: password, SMS OTP, 2FA, registration, password reset
-src/app/panel           customer panel: servers, hosting, domains/DNS, billing, tickets, keys/API, affiliate, account/team
-src/app/admin           staff panel: users, services, billing, reports, tickets, live chat, products, infra, status,
+src/app/(en)/en         English public site; its own root layout (<html lang="en" dir="ltr">), hreflang pairs with the Persian pages
+src/app/(fa)/(auth)     /auth: password, SMS OTP, 2FA, registration, password reset
+src/app/(fa)/panel      customer panel: servers, hosting, domains/DNS, billing, tickets, keys/API, affiliate, account/team
+src/app/(fa)/admin      staff panel: users, services, billing, reports, tickets, live chat, products, infra, status,
                         Virtualizor, coupons, announcements, blog, audit, settings
 src/app/api             rpc/[method], state, pay/callback, kyc, chat, admin/reports, v1 (public REST), test (e2e only)
 src/server              backend (server-only): db/, rpc/, worker/, auth, providers, payments, messaging, reports …
@@ -143,7 +143,7 @@ Customers link a chat from the panel (one-time link, or the code sent by hand) a
 
 - **SEO:** every public page has a title, description, canonical URL, Open Graph and Twitter tags and valid JSON-LD. The sitemap includes KB articles, TLD pages, blog posts and hreflang alternates. `robots.txt` disallows the panel, admin and auth pages.
 - **Accessibility:** axe (WCAG 2.1 A/AA) passes on every public page in both languages, at desktop and mobile sizes.
-- **Tests:** 179 Vitest tests (unit + server) and 155 Playwright tests. CI runs typecheck, lint, tests, build, e2e and the Terraform provider checks on every push.
+- **Tests:** more than 1,100 Vitest tests (unit + server), about 290 Playwright tests and a script that runs backup, restore and rollback against a real PostgreSQL (`tests/deploy/gereh.test.sh`). CI runs typecheck, lint, tests, build, e2e, the deploy script checks and the Terraform provider checks on every push.
 - **Performance:** see [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 Design and development: [Virgule](https://virgule.studio)

@@ -1,7 +1,7 @@
 import "server-only";
 import { orderCampaign } from "../campaigns";
 import { alertStaff } from "../bots/staff";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { priceSku, type CatalogView, type Plan, type Sku } from "@/lib/catalog";
 import { couponDiscount, invGross } from "@/lib/money";
@@ -9,10 +9,12 @@ import { claimOp, needReason, opKey, reasonArg, staffAudit } from "../admin-ops"
 import { actor, method, needPerm, needStaff, needUser, type Ctx } from "../ctx";
 import type { DB, Tx } from "../db/client";
 import { coupons, domainContacts, invoiceItems, invoices, payments, plans, servers, tlds, transactions, users } from "../db/schema";
+import { demoMode } from "../demo";
 import { enqueue } from "../jobs";
 import { getLocations } from "../locations";
 import { loadPayCreds } from "../pay/creds";
 import { gatewayById, gatewaysFor } from "../pay/gateways";
+import { SITE_URL } from "@/lib/seo";
 import { serviceOffMessage, serviceOn, skuService } from "@/lib/services";
 import { getSettings } from "../state";
 import { AppError, fail, logActivity, logAudit, nextId, notify, rid } from "../util";
@@ -51,6 +53,7 @@ export async function settleInvoice(tx: Tx, invoiceId: string, method: string, o
   if (inv!.status === "cancelled") fail("این صورتحساب لغو شده است؛ سرویس آن دیگر وجود ندارد.");
   const items = await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoiceId));
   const gross = invGross({ items, tax: inv!.taxRate });
+  await countCoupon(tx, inv!, !!opts.wallet);
   if (opts.wallet) {
     const [u] = await tx.update(users).set({ balance: sql`${users.balance} - ${gross}` }).where(and(eq(users.id, inv!.userId), sql`${users.balance} >= ${gross}`)).returning({ id: users.id });
     if (!u) fail("موجودی کیف پول کافی نیست. ابتدا کیف پول را شارژ کنید.");
@@ -107,6 +110,19 @@ async function couponRule(db: DB | Tx, raw: string, lock = false) {
   return c!;
 }
 
+const couponGone = (c: { limit: number; used: number } | undefined) => !!c && c.limit > 0 && c.used >= c.limit;
+const COUPON_GONE = "ظرفیت کد تخفیف این سفارش تمام شده است؛ سفارش تازه‌ای بدون این کد ثبت کنید.";
+
+/** counts the order's coupon as used, once, now that it is being paid. Checked against the limit only when the money
+    has not moved yet (wallet); what a bank or staff already received is honoured. */
+async function countCoupon(tx: Tx, inv: typeof invoices.$inferSelect, check: boolean) {
+  if (!inv.coupon || inv.couponCounted) return;
+  const [c] = await tx.select().from(coupons).where(eq(coupons.code, inv.coupon)).for("update");
+  if (check && couponGone(c)) fail(COUPON_GONE);
+  if (c) await tx.update(coupons).set({ used: sql`${coupons.used} + 1` }).where(eq(coupons.id, c.id));
+  await tx.update(invoices).set({ couponCounted: true }).where(eq(invoices.id, inv.id));
+}
+
 async function startPayment(ctx: Ctx, userId: string, amountToman: number, invoiceId: string | null, description: string, origin: string) {
   const settings = await getSettings(ctx.db);
   const gw = gatewaysFor(settings, await loadPayCreds(ctx.db))[0];
@@ -118,7 +134,9 @@ async function startPayment(ctx: Ctx, userId: string, amountToman: number, invoi
     // iSunnyMoney wants a unique integer order number (100001 upwards, atomic) and calls back without a reliable id of
     // its own, so its callback names our payment
     const orderNo = gw!.id === "isunnymoney" ? Number((await nextId(ctx.db, "ISM", 100000)).slice(4)) : undefined;
-    const callback = origin + "/api/pay/callback/" + gw!.id + (gw!.id === "isunnymoney" ? "?pid=" + pid : "");
+    // the browser's own address counts only on a demo or test install with no NEXT_PUBLIC_SITE_URL
+    const site = process.env.NEXT_PUBLIC_SITE_URL || !demoMode() ? SITE_URL : origin;
+    const callback = site + "/api/pay/callback/" + gw!.id + (gw!.id === "isunnymoney" ? "?pid=" + pid : "");
     const r = await gw!.start({ paymentId: pid, amount: amountToman, callback, description, mobile: u?.phone || undefined, email: u?.email, orderNo });
     await ctx.db.update(payments).set({ authority: r.authority }).where(eq(payments.id, pid));
     return { redirect: r.redirect };
@@ -147,6 +165,11 @@ async function creditVerified(tx: Tx, p: typeof payments.$inferSelect, label: st
   await notify(tx, p.userId, "wallet", "مبلغ " + p.amount.toLocaleString("fa-IR") + " تومان به کیف پول شما اضافه شد");
 }
 
+async function tellFinance(db: DB, text: string) {
+  const staff = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), inArray(users.staffRole, ["owner", "finance"])));
+  for (const s of staff) await notify(db, s.id, "wallet", text);
+}
+
 /** gateway callback → verify → settle; idempotent on repeated callbacks. The payment is found by the gateway's
     authority, or by our own id (`pid` in the callback, iSunnyMoney); either way it is verified server to server with
     the authority stored when it started, so neither value from the callback is trusted. */
@@ -159,7 +182,10 @@ export async function completePayment(db: DB, gatewayId: string, authority: stri
   if (p.status === "failed") return { ok: false, invoiceId: p.invoiceId, message: "این تراکنش ناموفق بوده است." };
   const v = await gw.verify(p.authority, p.amount, params);
   // not decided yet: the payment stays open and pay.sweep asks the gateway again
-  if (!v.ok && v.pending && v.unanswered && !p.returnedAt) await db.update(payments).set({ returnedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
+  if (!v.ok && v.pending && v.unanswered && !p.returnedAt) {
+    const first = await db.update(payments).set({ returnedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending"), isNull(payments.returnedAt))).returning({ id: payments.id });
+    if (v.review && first.length) await tellFinance(db, "پرداخت " + p.id + " (" + p.amount.toLocaleString("fa-IR") + " تومان): " + v.review);
+  }
   if (!v.ok && v.pending) return { ok: false, invoiceId: p.invoiceId, message: v.reason, pending: true, unanswered: v.unanswered };
   if (!v.ok) {
     await db.update(payments).set({ status: "failed", verifiedAt: new Date() }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
@@ -228,8 +254,7 @@ export async function sweepPayments(db: DB, now = new Date()) {
       await db.update(payments).set({ status: "failed", verifiedAt: now }).where(and(eq(payments.id, p.id), eq(payments.status, "pending")));
       failed++;
     } else if (age > 6 * 3600_000 - 5 * 60_000) {
-      const staff = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), inArray(users.staffRole, ["owner", "finance"])));
-      for (const s of staff) await notify(db, s.id, "wallet", "پرداخت " + p.id + " (" + p.amount.toLocaleString("fa-IR") + " تومان) شش ساعت بی‌پاسخ ماند؛ در پنل " + label + " بررسی کنید.");
+      await tellFinance(db, "پرداخت " + p.id + " (" + p.amount.toLocaleString("fa-IR") + " تومان) شش ساعت بی‌پاسخ ماند؛ در پنل " + label + " بررسی کنید.");
     }
   }
   return { checked: open.length, settled, failed };
@@ -269,7 +294,6 @@ export const billingRpc = {
         const c = await couponRule(tx, coupon, true);
         const discount = couponDiscount({ code: c.code, type: c.type, value: c.value }, subtotal);
         if (discount) items.push({ desc: "کد تخفیف " + c.code, amount: -discount });
-        await tx.update(coupons).set({ used: sql`${coupons.used} + 1` }).where(eq(coupons.id, c.id));
         code = c.code; couponId = c.id;
       }
       // the campaign it came from: its discount code, else its link (admin › کمپین‌ها)
@@ -292,6 +316,10 @@ export const billingRpc = {
       if (!settings.gateways.wallet) fail("پرداخت با کیف پول موقتا غیرفعال است.");
       await ctx.db.transaction((tx) => settleInvoice(tx, invId, "کیف پول", { wallet: true }));
       return { paid: true };
+    }
+    if (inv!.coupon && !inv!.couponCounted) {
+      const [c] = await ctx.db.select().from(coupons).where(eq(coupons.code, inv!.coupon));
+      if (couponGone(c)) fail(COUPON_GONE);
     }
     return startPayment(ctx, a.uid, inv!.gross, invId, "پرداخت صورتحساب " + invId, origin || "");
   }),

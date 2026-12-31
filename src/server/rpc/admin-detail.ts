@@ -90,7 +90,7 @@ export const adminDetailRpc = {
     const u = await customer(ctx, id);
     if (u.role === "admin") fail("ورود دومرحله‌ای کارمندان را فقط خودشان تغییر می‌دهند.");
     if (!u.twofaSecret) fail("ورود دومرحله‌ای این کاربر فعال نیست.");
-    await ctx.db.update(users).set({ twofaSecret: null }).where(and(eq(users.id, id), eq(users.role, "user")));
+    await ctx.db.update(users).set({ twofaSecret: null, twofaStep: null }).where(and(eq(users.id, id), eq(users.role, "user")));
     await ctx.db.delete(recoveryCodes).where(eq(recoveryCodes.userId, id));
     await logActivity(ctx.db, id, "shield-check", "ورود دومرحله‌ای توسط پشتیبانی غیرفعال شد", ctx.ip);
     await notify(ctx.db, id, "shield-check", "ورود دومرحله‌ای حساب شما توسط پشتیبانی غیرفعال شد؛ در اولین فرصت دوباره فعالش کنید");

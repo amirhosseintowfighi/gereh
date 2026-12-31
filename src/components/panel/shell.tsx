@@ -206,8 +206,8 @@ function PanelShell({ kind, children }: { kind: "user" | "admin"; children: Reac
               trigger={<><Icon name="bell" size={19} />{unread > 0 && <span className="absolute top-2 end-2 w-2 h-2 rounded-full bg-[#9cc9ff]" />}</>}
               width="w-80"
               items={[...(db.notifications.length ? db.notifications.map((n) => ({ icon: n.icon, label: n.text, dot: !n.read, run: () => api.account.readOne(n.id) })) : [{ icon: "bell", label: "اعلان تازه‌ای ندارید", run: () => {} }]), "-", { icon: "check", label: "علامت‌گذاری همه به‌عنوان خوانده‌شده", run: () => api.account.readAll() }]} />
-            <Menu label="حساب" triggerClass="flex items-center gap-2.5 h-10 ps-1 pe-3 rounded-xl hover:bg-white/[0.06]"
-              trigger={<><span className="w-8 h-8 rounded-lg tile grid place-items-center text-sm font-black">{me.name[0]}</span><span className="hidden sm:block text-sm">{me.name}</span><Icon name="chevron-down" size={14} className="text-white/55" /></>}
+            <Menu label={"حساب " + me.name} triggerClass="flex items-center gap-2.5 h-10 ps-1 pe-3 rounded-xl hover:bg-white/[0.06]"
+              trigger={<><span className="w-8 h-8 rounded-lg tile grid place-items-center text-sm font-black" aria-hidden="true">{me.name[0]}</span><span className="hidden sm:block text-sm">{me.name}</span><Icon name="chevron-down" size={14} className="text-white/55" /></>}
               items={[
                 kind === "user" && { icon: "settings-2", label: "تنظیمات حساب", run: () => router.push("/panel/account") },
                 { icon: "house", label: "بازگشت به سایت", run: () => router.push("/") },

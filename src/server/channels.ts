@@ -11,6 +11,7 @@ import { notifyChannels, users } from "./db/schema";
 import { botConf, sendText, type BotKind } from "./bots/api";
 import { channelStillLinked } from "./bots/links";
 import { enqueue } from "./jobs";
+import { isPrivateAddr } from "./net";
 import { outbox } from "./messaging";
 import { open } from "./secrets";
 
@@ -23,7 +24,6 @@ export async function botSend(db: DB, kind: BotKind, chatId: string, text: strin
 }
 
 /* ---------- webhooks ---------- */
-const PRIVATE = [/^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^0\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^::1$/, /^f[cd]/i, /^fe80/i, /^::ffff:(10|127|192\.168)\./i];
 /** https only, no credentials in the URL, and the host must resolve to public addresses (no SSRF into the platform) */
 export async function checkWebhookUrl(raw: string): Promise<string | null> {
   let u: URL;
@@ -34,7 +34,7 @@ export async function checkWebhookUrl(raw: string): Promise<string | null> {
   if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return "نشانی داخلی مجاز نیست.";
   const addrs = isIP(host) ? [host] : await lookup(host, { all: true }).then((r) => r.map((x) => x.address)).catch(() => [] as string[]);
   if (!addrs.length) return "دامنه نشانی پیدا نشد.";
-  if (addrs.some((a) => PRIVATE.some((re) => re.test(a)))) return "نشانی به شبکه خصوصی اشاره می‌کند.";
+  if (addrs.some(isPrivateAddr)) return "نشانی به شبکه خصوصی اشاره می‌کند.";
   return null;
 }
 export const signBody = (secret: string, body: string) => "sha256=" + createHmac("sha256", secret).update(body).digest("hex");

@@ -5,6 +5,7 @@ import type { BuilderStack } from "@/lib/builder";
 import type { DB } from "../db/client";
 import { builderMessages, builderProjects, builderRuns, builderVersions, paasApps, paasDbs, paasDeployments, paasEvents, paasLinks } from "../db/schema";
 import { seal } from "../secrets";
+import { sha256 } from "../util";
 import { diffOf } from "./engine";
 import { parseOutput } from "./format";
 import { checkFiles } from "./quality";
@@ -43,7 +44,7 @@ export async function seedBuilderDemo(db: DB) {
 
   await db.insert(builderProjects).values({
     id: pid, userId: "u1", name: "سایت نوبت‌دهی سالن زیبایی", description: PROMPT, stack, model: "claude-opus-5.5", status: "live", appId, dbId: "pdb-demo-salon",
-    previewToken: "demoSalonPreviewToken0000000000", siteLanguage: "fa", siteDir: "rtl", version: 4, deployedVersion: 4, deploymentId: "dep-salon2", deployAttempt: 2, autoMaintain: true,
+    previewToken: "demoSalonPreviewToken0000000000", previewHash: sha256("demoSalonPreviewToken0000000000"), siteLanguage: "fa", siteDir: "rtl", version: 4, deployedVersion: 4, deploymentId: "dep-salon2", deployAttempt: 2, autoMaintain: true,
     checkedAt: at(3), spent: 61_200 + 18_900 + 21_400 + 12_300 + 6_800, maintainSpent: 6_800, createdAt: at(320), updatedAt: at(240),
   }).onConflictDoNothing();
   const run = (id: string, kind: "generate" | "edit" | "fix" | "maintain", o: { prompt?: string; cost: number; summary: string; diff?: { added: string[]; changed: string[]; deleted: string[] }; version?: number; attempt?: number; incident?: string; min: number }) =>

@@ -15,7 +15,7 @@ export type StartReq = { paymentId: string; amount: number; callback: string; de
 export type Started = { authority: string; redirect: string };
 /** pending: the gateway has not decided yet; the payment stays open and is asked again (pay.sweep) */
 /** unanswered: no readable answer at all (it may have been paid), as opposed to the gateway saying "not yet" */
-export type Verified = { ok: true; refId: string } | { ok: false; reason: string; pending?: boolean; unanswered?: boolean };
+export type Verified = { ok: true; refId: string } | { ok: false; reason: string; pending?: boolean; unanswered?: boolean; /** staff must look at it: what to tell them */ review?: string };
 
 export interface Gateway {
   id: GatewayId;
@@ -133,7 +133,11 @@ export class IsunnyMoney implements Gateway {
     if (ISUNNY_PAID.has(status) || String(data.gateway_status ?? "") === "100") {
       // what arrived must match what we asked for; a different amount is never settled automatically
       const got = Number(data.amount);
-      if (data.amount !== undefined && got !== amount) {
+      if (data.amount === undefined || data.amount === null || data.amount === "") {
+        console.error("[pay] isunnymoney paid without an amount", authority);
+        return { ok: false, pending: true, unanswered: true, reason: "درگاه مبلغ پرداخت را اعلام نکرد؛ پشتیبانی آن را بررسی می‌کند.", review: "درگاه آی‌سانی‌مانی آن را پرداخت‌شده می‌داند ولی مبلغ را اعلام نکرده است؛ در پنل درگاه بررسی و در صورت درستی دستی ثبت کنید." };
+      }
+      if (got !== amount) {
         console.error("[pay] isunnymoney amount mismatch", authority, got, amount);
         return { ok: false, reason: "مبلغ پرداخت‌شده با مبلغ صورتحساب یکی نیست؛ پشتیبانی آن را بررسی می‌کند." };
       }

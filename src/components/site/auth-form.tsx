@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useFlash } from "@/components/use-flash";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BTN_G, BTN_P, INPUT } from "@/lib/cls";
@@ -26,7 +27,10 @@ export function AuthForm() {
   const [otpStep, setOtpStep] = useState(0);
   const [code, setCode] = useState("");
   const [timer, setTimer] = useState(0);
-  const [error, setError] = useState(params.get("error")?.slice(0, 200) ?? "");
+  const [error, setError] = useState<string | null>(null); // null until the form itself has said something
+  // why a Google sign-in came back without signing in: the server's message, never text from the address
+  const flash = useFlash();
+  const shown = error ?? (flash || (params.get("error") ? "ورود با گوگل ممکن نشد؛ دوباره تلاش کنید." : ""));
   const [sentForgot, setSentForgot] = useState(false);
   // the page is static: whether Google sign-in is configured on this server is asked once
   const [google, setGoogle] = useState(false);
@@ -45,7 +49,7 @@ export function AuthForm() {
   // «ورود با کد»: an email address gets the code by email, a mobile number by SMS
   const who = toEnDigits(f.who.trim());
   const byMail = who.includes("@");
-  const errorLine = error ? <div role="alert" className="text-xs text-rose-300 flex gap-1.5"><Icon name="circle-alert" size={14} />{error}</div> : null;
+  const errorLine = shown ? <div role="alert" className="text-xs text-rose-300 flex gap-1.5"><Icon name="circle-alert" size={14} />{shown}</div> : null;
 
   const others = (
     <div className="mt-6">

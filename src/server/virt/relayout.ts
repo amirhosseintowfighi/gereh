@@ -125,7 +125,7 @@ export async function runRelayout(db: DB, p: { serverId: string }) {
           counted = true;
           throw e;
         }
-        await save({ newVpsid: made.vpsid, newIp: made.ip, newIpv6: made.ipv6, vnc: { host: made.vncHost, port: made.vncPort, password: made.vncPassword }, step: "build", errors: 0 });
+        await save({ newVpsid: made.vpsid, newIp: made.ip, newIpv6: made.ipv6, vnc: { host: made.vncHost, port: made.vncPort, password: seal(made.vncPassword) }, step: "build", errors: 0 });
         await addTask(db, s.id, "VPS جدید " + made.vpsid + " با دیسک‌های " + gb(r.sizes) + " گیگ ساخته شد");
       } else if (r.step === "build") {
         if (!(await v.buildDone(r.newVpsid!).catch(() => false))) {
@@ -216,7 +216,7 @@ async function finish(db: DB, s: Server, r: Row) {
   const ip = keep ? o.ipv4[0] ?? r.newIp : r.newIp || o.ipv4[0] || s.ip;
   await db.update(servers).set({
     vpsid: r.newVpsid, ip, ipv6: r.newIpv6, os: r.os, status: "running", rescue: false, iso: "", provisionError: null,
-    ...(r.vnc ? { vncHost: r.vnc.host, vncPort: r.vnc.port, vncPassword: r.vnc.password } : {}),
+    ...(r.vnc ? { vncHost: r.vnc.host, vncPort: r.vnc.port, vncPassword: open(r.vnc.password) ?? r.vnc.password } : {}),
   }).where(eq(servers.id, s.id));
   await writeLayoutDisks(db, s, r.sizes, r.sizes.map((_, i) => i));
   await saveAllowance(db, s.id, r.allowanceGb);
