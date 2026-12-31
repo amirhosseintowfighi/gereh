@@ -2,12 +2,14 @@
    fetches the newest notification itself) and custom team roles layered on the fixed ones. */
 import "server-only";
 import { createPrivateKey, randomInt, sign } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { toEnDigits } from "@/lib/format";
+import { totpStep } from "@/lib/totp";
 import { levelAllows, methodLevel, TEAM_SERVICES, type PermLevel } from "@/lib/vps-billing";
 import type { Auth } from "./auth";
 import { teamAllows } from "./ctx";
 import type { DB, Tx } from "./db/client";
-import { pushSubscriptions, recoveryCodes, teamMemberRoles, teamMembers, teamRoles } from "./db/schema";
+import { pushSubscriptions, recoveryCodes, teamMemberRoles, teamMembers, teamRoles, users } from "./db/schema";
 import { outbox } from "./messaging";
 import { AppError, sha256 } from "./util";
 
@@ -28,6 +30,18 @@ export async function redeemRecoveryCode(db: DB | Tx, userId: string, code: stri
   if (!RECOVERY_RE.test(code.trim().toUpperCase())) return false;
   const r = await db.update(recoveryCodes).set({ usedAt: new Date() }).where(and(eq(recoveryCodes.userId, userId), eq(recoveryCodes.codeHash, sha256("rc:" + norm(code))), isNull(recoveryCodes.usedAt))).returning({ id: recoveryCodes.id });
   return r.length > 0;
+}
+
+/** the second factor: the app's code (each works once: only a step after the last accepted one counts), else a
+    recovery code */
+export async function useSecondFactor(db: DB | Tx, user: { id: string; twofaSecret: string | null }, code: string) {
+  const step = user.twofaSecret ? await totpStep(user.twofaSecret, toEnDigits(code)).catch(() => null) : null; // unreadable secret: no code fits
+  if (step !== null) {
+    // one statement, so of two sign-ins racing with the same code only one passes
+    const r = await db.update(users).set({ twofaStep: step }).where(and(eq(users.id, user.id), or(isNull(users.twofaStep), lt(users.twofaStep, step)))).returning({ id: users.id });
+    return r.length > 0;
+  }
+  return redeemRecoveryCode(db, user.id, code);
 }
 
 /* ---------- Web Push ---------- */

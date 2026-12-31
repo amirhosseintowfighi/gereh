@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import type { QualityReport } from "@/lib/builder";
 import { bigint, bigserial, boolean, index, integer, jsonb, pgTable, real, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sealedText } from "./sealed";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const money = (name: string) => bigint(name, { mode: "number" });
@@ -21,7 +22,9 @@ export const users = pgTable("users", {
   balance: money("balance").notNull().default(0),
   status: text("status").notNull().default("active"),
   kyc: text("kyc").notNull().default("none"),
-  twofaSecret: text("twofa_secret"),
+  twofaSecret: sealedText("twofa_secret"),
+  /** the 30-second step of the last accepted 2FA code: that code and older ones are refused (no replay) */
+  twofaStep: bigint("twofa_step", { mode: "number" }),
   notifPrefs: jsonb("notif_prefs").$type<Record<string, boolean>>().notNull().default({}),
   referralCode: text("referral_code").notNull(),
   referredBy: text("referred_by"),
@@ -94,7 +97,7 @@ export const servers = pgTable("servers", {
   iso: text("iso").notNull().default(""),
   rescue: boolean("rescue").notNull().default(false),
   bwLimit: integer("bw_limit").notNull().default(2000),
-  vncHost: text("vnc_host").notNull().default(""), vncPort: integer("vnc_port").notNull().default(0), vncPassword: text("vnc_password").notNull().default(""),
+  vncHost: text("vnc_host").notNull().default(""), vncPort: integer("vnc_port").notNull().default(0), vncPassword: sealedText("vnc_password").notNull().default(""),
   app: text("app").notNull().default(""),
   alerts: jsonb("alerts").$type<{ cpu: number; bw: number }>().notNull().default({ cpu: 0, bw: 0 }),
   paidUntil: ts("paid_until"),
@@ -162,7 +165,7 @@ export const domains = pgTable("domains", {
   autoRenew: boolean("auto_renew").notNull().default(true), privacy: boolean("privacy").notNull().default(true), locked: boolean("locked").notNull().default(true),
   status: text("status").notNull().default("active"),
   ns: text("ns").array().notNull(),
-  authCode: text("auth_code").notNull().default(""),
+  authCode: sealedText("auth_code").notNull().default(""),
   orderRef: text("order_ref"),
 }, (t) => [uniqueIndex("domains_name_uq").on(t.name), index("domains_user_ix").on(t.userId)]);
 
@@ -571,7 +574,7 @@ export const paasApps = pgTable("paas_apps", {
   region: text("region").notNull().default("thr"),
   status: text("status", { enum: ["creating", "building", "running", "stopped", "failed", "suspended"] }).notNull().default("creating"),
   /** secret for the git push webhook */
-  hookToken: text("hook_token").notNull(),
+  hookToken: sealedText("hook_token").notNull(),
   autoDeploy: boolean("auto_deploy").notNull().default(true),
   /** edge cache in front of the app; bumping cacheVersion invalidates everything cached */
   cdn: boolean("cdn").notNull().default(false),
@@ -816,7 +819,7 @@ export const geoZones = pgTable("geo_zones", {
   syncStatus: text("sync_status", { enum: ["none", "setup", "ok", "lagging", "failed"] }).notNull().default("none"),
   syncLagSec: integer("sync_lag_sec"),
   lastSyncAt: ts("last_sync_at"),
-  syncToken: text("sync_token").notNull(),
+  syncToken: sealedText("sync_token").notNull(),
   paidUntil: ts("paid_until").notNull(),
   autoRenew: boolean("auto_renew").notNull().default(true),
   createdAt: created(),
@@ -1458,7 +1461,7 @@ export const domainTransfers = pgTable("domain_transfers", {
   direction: text("direction", { enum: ["in", "out"] }).notNull(),
   /** in: pending → processing → completed | rejected | cancelled | failed; out: auth_sent */
   status: text("status").notNull().default("pending"),
-  authCode: text("auth_code").notNull().default(""),
+  authCode: sealedText("auth_code").notNull().default(""),
   irnicHandle: text("irnic_handle").notNull().default(""),
   /** Toman taken from the wallet when requested; refunded on reject, cancel or failure */
   price: money("price").notNull().default(0),
@@ -1722,7 +1725,9 @@ export const builderProjects = pgTable("builder_projects", {
   appId: text("app_id").references(() => paasApps.id, { onDelete: "set null" }),
   dbId: text("db_id").references(() => paasDbs.id, { onDelete: "set null" }),
   /** capability for the sandboxed preview route; never shown to anyone but the owner */
-  previewToken: text("preview_token").notNull(),
+  previewToken: sealedText("preview_token").notNull(),
+  /** SHA-256 of the token: the preview route finds the project by it */
+  previewHash: text("preview_hash"),
   /** current version (0 = no files yet) and the one running on the app */
   version: integer("version").notNull().default(0),
   deployedVersion: integer("deployed_version"),
@@ -1754,7 +1759,7 @@ export const builderProjects = pgTable("builder_projects", {
   spent: money("spent").notNull().default(0),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [index("builder_project_user_ix").on(t.userId), uniqueIndex("builder_preview_token_uq").on(t.previewToken), index("builder_project_app_ix").on(t.appId)]);
+}, (t) => [index("builder_project_user_ix").on(t.userId), uniqueIndex("builder_preview_token_uq").on(t.previewToken), uniqueIndex("builder_preview_hash_uq").on(t.previewHash), index("builder_project_app_ix").on(t.appId)]);
 
 /** every version of a project's files (a full snapshot: path → content), one per AI run or manual edit */
 export const builderVersions = pgTable("builder_versions", {

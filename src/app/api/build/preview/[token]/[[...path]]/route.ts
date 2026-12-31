@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/server/ctx";
 import { builderProjects } from "@/server/db/schema";
 import { localizeAssets } from "@/server/builder/assets";
+import { sha256 } from "@/server/util";
 import { filesAt } from "@/server/builder/engine";
 
 /* GET /api/build/preview/<token>[.v<version>]/<path> — a builder project's files for the panel preview.
@@ -42,7 +43,7 @@ export async function GET(req: Request, { params }: RouteContext<"/api/build/pre
   const m = /^([A-Za-z0-9_-]{24,64})(?:\.v(\d{1,6}))?$/.exec(raw);
   if (!m) return notFound();
   const d = await db();
-  const [p] = await d.select({ id: builderProjects.id, version: builderProjects.version, stack: builderProjects.stack }).from(builderProjects).where(eq(builderProjects.previewToken, m[1]));
+  const [p] = await d.select({ id: builderProjects.id, version: builderProjects.version, stack: builderProjects.stack }).from(builderProjects).where(eq(builderProjects.previewHash, sha256(m[1])));
   if (!p) return notFound();
   const version = m[2] ? Number(m[2]) : p.version;
   if (version > p.version) return notFound();

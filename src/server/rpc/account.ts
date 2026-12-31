@@ -5,7 +5,7 @@ import { z } from "zod";
 import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
 import { verifyTotp } from "@/lib/totp";
 import { checkOtp, clearRateLimit, issueOtp, rateLimit } from "../auth";
-import { redeemRecoveryCode } from "../account-extras";
+import { useSecondFactor } from "../account-extras";
 import { hideOnboarding, markPhoneVerified, onboardingOf, phoneVerified } from "../onboarding";
 import { confirmPhoneCode, sendPhoneCode } from "./auth";
 import { method, needUser, type Ctx } from "../ctx";
@@ -121,7 +121,7 @@ export const accountRpc = {
     await rateLimit(ctx.db, "pw:" + u.id, 5, 900);
     if (u.passwordHash ? !(await verifyPassword(proof.password || "", u.passwordHash)) : false) fail(proof.password ? "رمز فعلی درست نیست." : "رمز فعلی را وارد کنید.");
     if (!u.passwordHash && !proof.mailCode) fail("کدی را که به ایمیل فعلی شما فرستاده می‌شود وارد کنید.");
-    if (u.twofaSecret && !(proof.tfa && ((await verifyTotp(u.twofaSecret, toEnDigits(proof.tfa))) || (await redeemRecoveryCode(ctx.db, u.id, proof.tfa))))) fail(proof.tfa ? "کد ورود دومرحله‌ای درست نیست." : "کد ورود دومرحله‌ای را هم وارد کنید.");
+    if (u.twofaSecret && !(proof.tfa && (await useSecondFactor(ctx.db, u, proof.tfa)))) fail(proof.tfa ? "کد ورود دومرحله‌ای درست نیست یا یک بار استفاده شده است؛ کد بعدی اپلیکیشن را وارد کنید." : "کد ورود دومرحله‌ای را هم وارد کنید.");
     if (!u.passwordHash) await checkOtp(ctx.db, reauthKey(u.id), toEnDigits(proof.mailCode!));
     await clearRateLimit(ctx.db, "pw:" + u.id);
     await rateLimit(ctx.db, "otp:ip:" + ctx.ip, 10, 3600);
@@ -193,7 +193,7 @@ export const accountRpc = {
     const check = on ? secret : a.user.twofaSecret;
     if (on && !/^[A-Z2-7]{32}$/.test(secret || "")) fail("کلید نامعتبر است؛ دوباره تلاش کنید.");
     if (!(check && code && (await verifyTotp(check, toEnDigits(code))))) fail("کد واردشده درست نیست؛ کد فعلی اپلیکیشن را وارد کنید.");
-    await ctx.db.update(users).set({ twofaSecret: on ? check : null }).where(eq(users.id, a.user.id));
+    await ctx.db.update(users).set({ twofaSecret: on ? check : null, twofaStep: null }).where(eq(users.id, a.user.id));
     if (!on) await ctx.db.delete(recoveryCodes).where(eq(recoveryCodes.userId, a.user.id));
     await logActivity(ctx.db, a.user.id, "shield-check", on ? "فعال‌سازی ورود دومرحله‌ای" : "غیرفعال‌سازی ورود دومرحله‌ای", ctx.ip);
   }),

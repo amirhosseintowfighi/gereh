@@ -3,8 +3,7 @@ import { cookieCampaign } from "../campaigns";
 import { and, eq, gt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { EMAIL_RE, PHONE_RE, strength, toEnDigits } from "@/lib/format";
-import { verifyTotp } from "@/lib/totp";
-import { redeemRecoveryCode } from "../account-extras";
+import { useSecondFactor } from "../account-extras";
 import { checkOtp, clearRateLimit, createSession, destroySession, issueOtp, otpMiss, rateLimit } from "../auth";
 import { actor, method, needPerm, type Ctx } from "../ctx";
 import { otpCodes, sessions, users } from "../db/schema";
@@ -23,6 +22,7 @@ const str = (max = 200) => z.string().max(max);
 const refCode = () => randomSecret(8, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
 /** the UI shows a TOTP field when it sees this exact message */
 export const TWOFA_REQUIRED = "TWOFA_REQUIRED";
+const TWOFA_WRONG = "کد ورود دومرحله‌ای درست نیست یا یک بار استفاده شده است؛ کد بعدی اپلیکیشن را وارد کنید.";
 /** temporary passwords live in otp_codes under this key (the table is keyed by text), next to the SMS codes */
 const resetKey = (userId: string) => "reset:" + userId;
 const RESET_TTL_MS = 30 * 60_000;
@@ -122,7 +122,7 @@ export const authRpc = {
     if (user!.twofaSecret) {
       if (!code) fail(TWOFA_REQUIRED, 401);
       // a one-time recovery code (XXXX-XXXX) stands in for the app code
-      if (!(await verifyTotp(user!.twofaSecret, toEnDigits(code!))) && !(await redeemRecoveryCode(ctx.db, user!.id, code!))) fail("کد ورود دومرحله‌ای درست نیست.", 401);
+      if (!(await useSecondFactor(ctx.db, user!, code!))) fail(TWOFA_WRONG, 401);
     }
     if (temp) {
       // only now, with the mailbox (and 2FA) proven, does the temporary password replace the old one and sign other devices out
@@ -168,9 +168,9 @@ export const authRpc = {
     if (user?.twofaSecret) {
       await checkOtp(ctx.db, t.key, toEnDigits(code), { keep: true });
       if (!tfa) fail(TWOFA_REQUIRED, 401);
-      if (!(await verifyTotp(user.twofaSecret, toEnDigits(tfa!))) && !(await redeemRecoveryCode(ctx.db, user.id, tfa!))) {
+      if (!(await useSecondFactor(ctx.db, user, tfa!))) {
         await otpMiss(ctx.db, t.key);
-        fail("کد ورود دومرحله‌ای درست نیست.", 401);
+        fail(TWOFA_WRONG, 401);
       }
     }
     await checkOtp(ctx.db, t.key, toEnDigits(code));
@@ -205,9 +205,9 @@ export const authRpc = {
     if (held!.attempts >= 5) { await dropTwofa(ctx.db, held!.key); fail("تعداد تلاش زیاد بود؛ دوباره «ورود با گوگل» را بزنید.", 429); }
     const [user] = await ctx.db.select().from(users).where(eq(users.id, held!.userId));
     if (!user || user.status === "suspended") { await dropTwofa(ctx.db, held!.key); fail("ورود ممکن نیست.", 403); }
-    if (user!.twofaSecret && !(await verifyTotp(user!.twofaSecret, toEnDigits(code))) && !(await redeemRecoveryCode(ctx.db, user!.id, code))) {
+    if (user!.twofaSecret && !(await useSecondFactor(ctx.db, user!, code))) {
       await ctx.db.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` }).where(eq(otpCodes.phone, held!.key));
-      fail("کد ورود دومرحله‌ای درست نیست.", 401);
+      fail(TWOFA_WRONG, 401);
     }
     await dropTwofa(ctx.db, held!.key);
     return { ...(await startSession(ctx, user!, "گوگل")), next: held!.next };
