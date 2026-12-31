@@ -2,9 +2,11 @@
 # gereh — manage a Gereh installation created by deploy/install.sh
 #
 #   gereh status | logs [-f] | restart | stop | start
-#   gereh update [--ref <branch|tag|commit>]   build a new release, switch, roll back on failure
-#   gereh rollback                             switch back to the previous release
-#   gereh backup | restore <file.dump>         PostgreSQL + uploads backups
+#   gereh update [--ref <branch|tag|commit>]   back up, build a new release, switch, roll back on failure
+#                [--skip-backup]               …even when the backup fails (then there is no way back for the data)
+#   gereh rollback [--with-db]                 switch back to the previous release (and to its data)
+#   gereh backup | restore <file.dump>         PostgreSQL + files backups (encrypted, off-site: BACKUP_* below)
+#   gereh restore-test [file.dump]             load a backup into a temporary database and count what is in it
 #   gereh env                                  edit settings (/opt/gereh/shared/.env) and restart
 #   gereh ssl                                  (re)issue the Let's Encrypt certificate
 #   gereh ai-domain [api.gereh.dev]            serve the AI API on its own host name (Nginx + SSL)
@@ -13,14 +15,18 @@
 #   gereh jobs                                 the background queue: what waits, what runs, recent failures
 #   gereh version
 #
-# Settings live in /etc/gereh.conf (written by the installer).
+# Settings live in /etc/gereh.conf (written by the installer). Optional ones for backups:
+#   BACKUP_PUBLIC_KEY=/etc/gereh-backup.asc    GPG public key: backups are encrypted to it (keep the private key off
+#                                              this server; without it nobody can read them, so test a restore)
+#   BACKUP_REMOTE=user@host:/dir               copy each encrypted backup there (rsync over ssh), or rclone:remote:dir
+#   BACKUP_UPLOADS_MAX_MB=1024                 leave customers' uploads out of the backup when they are larger
 set -Eeuo pipefail
 
-CONF=/etc/gereh.conf
+CONF=${GEREH_CONF:-/etc/gereh.conf}
 [[ -r $CONF ]] || { echo "گره نصب نشده است ($CONF پیدا نشد)." >&2; exit 1; }
 # shellcheck source=/dev/null
 source "$CONF"
-: "${APP_DIR:=/opt/gereh}" "${APP_USER:=gereh}" "${PORT:=3000}" "${BRANCH:=main}" "${KEEP_RELEASES:=3}" "${BACKUP_DIR:=/var/backups/gereh}" "${BACKUP_KEEP_DAYS:=14}"
+: "${APP_DIR:=/opt/gereh}" "${APP_USER:=gereh}" "${PORT:=3000}" "${BRANCH:=main}" "${KEEP_RELEASES:=3}" "${BACKUP_DIR:=/var/backups/gereh}" "${BACKUP_KEEP_DAYS:=14}" "${BACKUP_PUBLIC_KEY:=}" "${BACKUP_REMOTE:=}" "${BACKUP_UPLOADS_MAX_MB:=1024}"
 SHARED=$APP_DIR/shared
 RELEASES=$APP_DIR/releases
 CURRENT=$APP_DIR/current
@@ -37,9 +43,12 @@ as_app() { runuser -u "$APP_USER" -- env HOME="$APP_DIR" npm_config_cache="$APP_
 db_url() { grep -E '^DATABASE_URL=' "$SHARED/.env" | head -1 | cut -d= -f2- | tr -d '"'"'"; }
 
 health() {
-  local tries=${1:-60}
+  local tries=${1:-60} code
   for ((i = 0; i < tries; i++)); do
-    if curl -fs -o /dev/null --max-time 5 "http://127.0.0.1:$PORT/api/state"; then return 0; fi
+    # database and background worker; a release from before /api/health answers 404 there
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "http://127.0.0.1:$PORT/api/health" || true)
+    [[ $code == 404 ]] && code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$PORT/api/state" || true)
+    [[ $code == 200 ]] && return 0
     sleep 2
   done
   return 1
@@ -166,20 +175,69 @@ NGINX
   fi
 }
 
+# upload paths a site file from an older installer does not have (Nginx would refuse the file at 12 MB): the missing
+# ones go into a snippet included before "location / {"; a site file that already has them is left alone
+ensure_upload_nginx() {
+  local site snip=${NGINX_DIR:-/etc/nginx}/snippets/gereh-uploads.conf item path size old out=""
+  site=$(grep -l "proxy_pass http://gereh_app" "${NGINX_DIR:-/etc/nginx}"/sites-enabled/* "${NGINX_DIR:-/etc/nginx}"/conf.d/*.conf 2>/dev/null | head -1) || true
+  [[ -n $site ]] && site=$(readlink -f "$site")
+  [[ -n $site && -f $site ]] || { warn "پیکربندی Nginx سایت پیدا نشد؛ مسیرهای بارگذاری بررسی نشدند."; return 0; }
+  for item in /api/paas/upload:210m /api/wp/upload:4200m /api/dbaas/upload:2100m; do
+    path=${item%:*} size=${item##*:}
+    grep -q "location = $path " "$site" && continue
+    out+="location = $path {
+    client_max_body_size $size;
+    proxy_request_buffering off;
+    proxy_pass http://gereh_app;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header Connection \"\";
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+"
+  done
+  [[ -n $out ]] || return 0
+  mkdir -p "$(dirname "$snip")"
+  printf '# written by «gereh update»\n%s' "$out" > "$snip"
+  # kept outside the Nginx folders: a second copy beside the file could be loaded with it (sites-enabled/*)
+  old=$(mktemp); cp "$site" "$old"
+  grep -q 'gereh-uploads\.conf' "$site" || sed -i "s|^\(\s*\)location / {|\1include $snip;\n\1location / {|" "$site"
+  if nginx -t >/dev/null 2>&1; then systemctl reload nginx; rm -f "$old"; say "مسیرهای بارگذاری فایل در $site فعال‌اند."
+  else
+    cat "$old" > "$site"; rm -f "$old"
+    warn "افزودن مسیرهای بارگذاری به Nginx ناموفق بود؛ پیکربندی قبلی برگردانده شد (sudo nginx -t)."
+  fi
+}
+
 cmd_deploy() { # first release (installer) and updates
   need_root
-  local ref="" prev new
-  while [[ $# -gt 0 ]]; do case $1 in --ref) ref=$2; shift 2 ;; *) die "گزینه ناشناخته: $1" ;; esac; done
+  local ref="" prev new skip=0 dump=""
+  while [[ $# -gt 0 ]]; do case $1 in --ref) ref=$2; shift 2 ;; --skip-backup) skip=1; shift ;; *) die "گزینه ناشناخته: $1" ;; esac; done
   prev=""
   [[ -L $CURRENT ]] && prev=$(readlink -f "$CURRENT")
-  [[ -n $prev ]] && { say "پشتیبان‌گیری پیش از به‌روزرسانی"; cmd_backup >/dev/null || warn "پشتیبان‌گیری ناموفق بود؛ ادامه می‌دهیم."; }
+  if [[ -n $prev && $skip == 1 ]]; then warn "بدون پشتیبان ادامه می‌دهیم (--skip-backup)."
+  elif [[ -n $prev ]]; then
+    say "پشتیبان‌گیری پیش از به‌روزرسانی"
+    dump=$BACKUP_DIR/pre-update.dump
+    dump_db "$dump" || die "پشتیبان‌گیری ناموفق بود و به‌روزرسانی انجام نشد؛ نسخه فعلی تغییری نکرد. علت بالا را برطرف کنید (فضای دیسک: df -h) یا با مسئولیت خودتان: gereh update --skip-backup"
+  fi
   new=$(build_release "$ref")
   carry_static "$prev" "$new"
+  # the data as the previous release left it, taken again now that the build (minutes) is over: for «rollback --with-db»
+  if [[ -n $dump ]]; then
+    dump_db "$dump" || { rm -rf "$new"; die "پشتیبان‌گیری ناموفق بود و به‌روزرسانی انجام نشد؛ نسخه فعلی تغییری نکرد."; }
+    echo "$prev" > "$dump.release"
+  fi
   say "جابه‌جایی به نسخه جدید و راه‌اندازی مجدد"
   switch_to "$new"
   if health 60; then
     prune_releases
     ensure_vnc_nginx || true
+    ensure_upload_nginx || true
     # this command itself ships with each release: new subcommands (e.g. «gereh jobs») arrive with the update
     if [[ -f $new/deploy/gereh ]] && bash -n "$new/deploy/gereh" 2>/dev/null; then install -m 755 "$new/deploy/gereh" /usr/local/bin/gereh; fi
     say "نسخه $(cat "$new/.release-commit" 2>/dev/null) فعال شد."
@@ -189,6 +247,7 @@ cmd_deploy() { # first release (installer) and updates
       warn "نسخه جدید بالا نیامد؛ بازگشت خودکار به نسخه قبل."
       switch_to "$prev"; health 60 || true
       rm -rf "$new"
+      [[ -n $dump ]] && warn "داده‌ها دست‌نخورده ماندند. اگر نسخه قبلی با پایگاه داده مشکل دارد: gereh restore $dump"
       die "به‌روزرسانی برگشت داده شد. لاگ بالا را بررسی کنید."
     fi
     die "برنامه بالا نیامد. با «gereh logs» خطا را ببینید."
@@ -197,42 +256,115 @@ cmd_deploy() { # first release (installer) and updates
 
 cmd_rollback() {
   need_root
-  local cur prev
+  local cur prev with_db=0 dump=$BACKUP_DIR/pre-update.dump ok
+  case ${1:-} in --with-db) with_db=1 ;; "") ;; *) die "گزینه ناشناخته: $1" ;; esac
   cur=$(readlink -f "$CURRENT")
   prev=$(ls -1d "$RELEASES"/*/ | sed 's#/$##' | sort -r | awk -v c="$cur" 'f{print; exit} $0==c{f=1}')
   [[ -n $prev ]] || die "نسخه قبلی برای بازگشت وجود ندارد."
-  warn "تغییرات پایگاه داده (migration) برگشت داده نمی‌شوند؛ اگر لازم است، با «gereh restore» پشتیبان پیش از به‌روزرسانی را برگردانید."
+  if [[ $with_db == 1 ]]; then
+    [[ -f $dump && $(cat "$dump.release" 2>/dev/null) == "$prev" ]] || die "پشتیبان پیش از به‌روزرسانیِ همین نسخه پیدا نشد؛ از فهرست $BACKUP_DIR یکی را با «gereh restore» برگردانید."
+    warn "پایگاه داده به $(date -r "$dump" '+%F %T') برمی‌گردد؛ هر چه بعد از آن ثبت شده (سفارش، پرداخت، تیکت) از سایت حذف می‌شود."
+    read -r -p "ادامه؟ (yes/no) " ok
+    [[ $ok == yes ]] || die "لغو شد."
+    dump_db "$BACKUP_DIR/before-rollback-$(date +%Y%m%d-%H%M%S).dump" || die "پشتیبان‌گیری از وضعیت فعلی ناموفق بود؛ چیزی تغییر نکرد."
+    systemctl stop "$SERVICE"
+    load_dump "$dump" || { systemctl start "$SERVICE"; die "بازگرداندن پایگاه داده ناموفق بود و داده‌های فعلی دست‌نخورده ماندند."; }
+  else
+    warn "تغییرات پایگاه داده (migration) برگشت داده نمی‌شوند؛ اگر لازم است: gereh rollback --with-db"
+  fi
   switch_to "$prev"
   health 60 && say "بازگشت به $(basename "$prev") انجام شد." || die "برنامه بالا نیامد؛ «gereh logs» را ببینید."
 }
 
 # ---------- backups ----------
+db_name() { db_url | sed -E 's#.*/([^/?]+).*#\1#'; }
+
+dump_db() { # $1 = file; written beside it first and checked, so a failed run never replaces a good dump
+  local part=$1.part
+  mkdir -p "$(dirname "$1")" && chmod 700 "$(dirname "$1")" || return 1
+  if (umask 077; runuser -u postgres -- pg_dump -Fc "$(db_name)" > "$part") && [[ $(pg_restore -l < "$part" 2>/dev/null | grep -c 'TABLE DATA') -gt 0 ]]; then
+    mv -f "$part" "$1"
+  else rm -f "$part"; warn "pg_dump خروجی سالمی نداد."; return 1; fi
+}
+
+load_dump() { # $1 = file, $2 = database (default: the site's). All or nothing: on an error the database stays as it was
+  local db=${2:-$(db_name)} sql
+  sql=$(mktemp); chmod 600 "$sql"
+  # as the app's role: it owns everything the dump creates
+  if { echo 'drop schema if exists drizzle cascade; drop schema if exists public cascade;'; echo "create schema public authorization \"$APP_USER\"; set role \"$APP_USER\";"; pg_restore --no-owner --no-privileges -f - < "$1"; } > "$sql" &&
+    runuser -u postgres -- psql -qX -v ON_ERROR_STOP=1 --single-transaction -d "$db" < "$sql" >/dev/null; then rm -f "$sql"; return 0; fi
+  rm -f "$sql"; return 1
+}
+
+seal_backup() { # $1 = file → $1.gpg, and the plain file is removed; without a key the file stays as it is
+  [[ -n $BACKUP_PUBLIC_KEY ]] || { echo "$1"; return 0; }
+  local home; home=$(mktemp -d)
+  if gpg --homedir "$home" --batch --yes --quiet --trust-model always --recipient-file "$BACKUP_PUBLIC_KEY" --output "$1.gpg" --encrypt "$1" 2>/dev/null; then
+    rm -rf "$home" "$1"; echo "$1.gpg"
+  else rm -rf "$home" "$1" "$1.gpg"; warn "رمزنگاری پشتیبان ناموفق بود (BACKUP_PUBLIC_KEY=$BACKUP_PUBLIC_KEY)."; return 1; fi
+}
+
 cmd_backup() {
   need_root
-  mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"
-  local ts file
+  local ts file files=() list=(.env) mb f
+  [[ -z $BACKUP_PUBLIC_KEY || -r $BACKUP_PUBLIC_KEY ]] || die "کلید عمومی پشتیبان ($BACKUP_PUBLIC_KEY) خوانده نمی‌شود."
+  [[ -z $BACKUP_REMOTE || -n $BACKUP_PUBLIC_KEY ]] || die "پشتیبان رمزنشده به بیرون از سرور فرستاده نمی‌شود؛ BACKUP_PUBLIC_KEY را هم در $CONF تنظیم کنید."
   ts=$(date +%Y%m%d-%H%M%S)
   file=$BACKUP_DIR/gereh-$ts.dump
-  runuser -u postgres -- pg_dump -Fc "$(db_url | sed -E 's#.*/([^/?]+).*#\1#')" > "$file"
-  tar -C "$SHARED" -czf "$BACKUP_DIR/gereh-files-$ts.tar.gz" .env kyc 2>/dev/null || true
-  chmod 600 "$BACKUP_DIR"/gereh-*"$ts"*
-  find "$BACKUP_DIR" -name 'gereh-*' -type f -mtime +"$BACKUP_KEEP_DAYS" -delete
-  say "پشتیبان: $file"
-  echo "$file"
+  dump_db "$file" || die "پشتیبان‌گیری از پایگاه داده ناموفق بود."
+  f=$(seal_backup "$file") || exit 1
+  files+=("$f")
+  # settings (with APP_SECRET, which the sealed values in the dump need), identity documents, customers' uploads
+  [[ -d $SHARED/kyc ]] && list+=(kyc)
+  if [[ -d $SHARED/paas-uploads ]]; then
+    mb=$(du -sm "$SHARED/paas-uploads" | cut -f1)
+    if ((mb <= BACKUP_UPLOADS_MAX_MB)); then list+=(paas-uploads)
+    else warn "فایل‌های بارگذاری‌شده ($mb مگابایت) در پشتیبان نیستند؛ سقف با BACKUP_UPLOADS_MAX_MB در $CONF عوض می‌شود."; fi
+  fi
+  file=$BACKUP_DIR/gereh-files-$ts.tar.gz
+  # 1 = a file changed while it was read: the archive is still good
+  (umask 077; tar -C "$SHARED" --exclude='*.part' --exclude='paas-uploads/disk-backups' -czf "$file" "${list[@]}") || [[ $? == 1 ]] || { rm -f "$file"; die "پشتیبان‌گیری از فایل‌ها ناموفق بود."; }
+  f=$(seal_backup "$file") || exit 1
+  files+=("$f")
+  chmod 600 "${files[@]}"
+  if [[ -n $BACKUP_REMOTE ]]; then
+    if [[ $BACKUP_REMOTE == rclone:* ]]; then for f in "${files[@]}"; do rclone copy "$f" "${BACKUP_REMOTE#rclone:}" || die "ارسال پشتیبان به بیرون از سرور ناموفق بود (نسخه محلی: $f)."; done
+    else rsync -t "${files[@]}" "$BACKUP_REMOTE/" || die "ارسال پشتیبان به بیرون از سرور ناموفق بود (نسخه محلی: ${files[0]})."; fi
+  fi
+  find "$BACKUP_DIR" \( -name 'gereh-*' -o -name 'before-rollback-*' \) -type f -mtime +"$BACKUP_KEEP_DAYS" -delete
+  say "پشتیبان: ${files[*]}${BACKUP_REMOTE:+ → $BACKUP_REMOTE}"
+  echo "${files[0]}"
+}
+
+need_plain_dump() {
+  [[ -f ${1:-} ]] || die "فایل پشتیبان را بدهید: gereh restore $BACKUP_DIR/gereh-YYYYmmdd-HHMMSS.dump"
+  [[ $1 != *.gpg ]] || die "این پشتیبان رمز شده است. جایی که کلید خصوصی را دارید بازش کنید (gpg -d -o gereh.dump $(basename "$1")) و فایل .dump را به سرور بیاورید."
 }
 
 cmd_restore() {
   need_root
   local file=${1:-}
-  [[ -f $file ]] || die "فایل پشتیبان را بدهید: gereh restore $BACKUP_DIR/gereh-YYYYmmdd-HHMMSS.dump"
-  local db; db=$(db_url | sed -E 's#.*/([^/?]+).*#\1#')
+  need_plain_dump "$file"
+  local db; db=$(db_name)
   read -r -p "پایگاه داده $db با $file جایگزین می‌شود. ادامه؟ (yes/no) " ok
   [[ $ok == yes ]] || die "لغو شد."
   systemctl stop "$SERVICE"
-  # the dump is root-only (600), so hand it to pg_restore on stdin
-  runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role="$APP_USER" -d "$db" < "$file" || warn "pg_restore پیام خطا داد؛ خروجی بالا را بررسی کنید."
+  load_dump "$file" || { systemctl start "$SERVICE"; die "بازیابی ناموفق بود و پایگاه داده به همان حالت قبل ماند."; }
   systemctl start "$SERVICE"
   health 60 && say "بازیابی انجام شد." || die "برنامه بالا نیامد؛ «gereh logs» را ببینید."
+}
+
+cmd_restore_test() {
+  need_root
+  local file=${1:-} tmp=gereh_restore_test n=""
+  # shellcheck disable=SC2012
+  [[ -n $file ]] || file=$(ls -1t "$BACKUP_DIR"/*.dump 2>/dev/null | head -1 || true)
+  need_plain_dump "$file"
+  runuser -u postgres -- dropdb --if-exists "$tmp" && runuser -u postgres -- createdb -O "$APP_USER" "$tmp" || die "پایگاه داده آزمایشی ساخته نشد."
+  load_dump "$file" "$tmp" && n=$(runuser -u postgres -- psql -qXAt -d "$tmp" -c 'select (select count(*) from users) || $$ کاربر، $$ || (select count(*) from invoices) || $$ صورتحساب$$') || true
+  runuser -u postgres -- dropdb --if-exists "$tmp"
+  [[ -n $n ]] || die "این پشتیبان بازیابی نشد: $file"
+  say "پشتیبان سالم است ($(basename "$file")): $n"
 }
 
 cmd_ssl() {
@@ -257,7 +389,7 @@ cmd_status() {
   echo "${c_dim}نسخه:${c_off} $(basename "$(readlink -f "$CURRENT")") ($(cat "$CURRENT/.release-commit" 2>/dev/null || echo ?))"
   if health 1; then echo "${c_ok}برنامه پاسخ می‌دهد${c_off} (127.0.0.1:$PORT)"; else echo "${c_err}برنامه پاسخ نمی‌دهد${c_off}"; fi
   echo "${c_dim}نسخه‌های موجود:${c_off}"; ls -1 "$RELEASES"
-  echo "${c_dim}آخرین پشتیبان:${c_off} $(ls -1t "$BACKUP_DIR"/gereh-*.dump 2>/dev/null | head -1 || echo —)"
+  echo "${c_dim}آخرین پشتیبان:${c_off} $(ls -1t "$BACKUP_DIR"/gereh-2*.dump* 2>/dev/null | head -1 || echo —)"
 }
 
 
@@ -402,9 +534,10 @@ cmd_doctor() {
 
 case ${1:-help} in
   deploy|update) shift; cmd_deploy "$@" ;;
-  rollback) cmd_rollback ;;
+  rollback) shift; cmd_rollback "$@" ;;
   backup) cmd_backup >/dev/null ;;
   restore) shift; cmd_restore "$@" ;;
+  restore-test) shift; cmd_restore_test "$@" ;;
   ssl) cmd_ssl ;;
   ai-domain) shift; cmd_ai_domain "${1:-}" ;;
   ai-key) cmd_ai_key ;;
@@ -416,6 +549,7 @@ case ${1:-help} in
   restart|stop|start) need_root; systemctl "$1" "$SERVICE"; [[ $1 == stop ]] || { health 60 && say "انجام شد."; } ;;
   version) cat "$CURRENT/.release-commit" 2>/dev/null || echo unknown ;;
   vnc-nginx) need_root; ensure_vnc_nginx ;;
-  help|-h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+  upload-nginx) need_root; ensure_upload_nginx ;;
+  help|-h|--help) sed -n '2,/^set -E/{/^set -E/d;p}' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "دستور ناشناخته: $1 (gereh help)" ;;
 esac

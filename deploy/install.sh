@@ -312,6 +312,8 @@ fi
 chown "$APP_USER:$APP_USER" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 
 [[ $WWW == auto ]] && WWW=0 && [[ -n $DOMAIN ]] && getent ahostsv4 "www.$DOMAIN" >/dev/null 2>&1 && WWW=1
+# backup settings added by hand stay when the installer runs again
+BACKUP_EXTRA=$(grep -E '^BACKUP_(PUBLIC_KEY|REMOTE|UPLOADS_MAX_MB)=' /etc/gereh.conf 2>/dev/null || true)
 umask 077
 cat > /etc/gereh.conf <<EOF
 # written by deploy/install.sh — read by /usr/local/bin/gereh
@@ -328,6 +330,7 @@ NPM_REGISTRY=$NPM_REGISTRY
 KEEP_RELEASES=3
 BACKUP_DIR=/var/backups/gereh
 BACKUP_KEEP_DAYS=14
+$BACKUP_EXTRA
 EOF
 umask 022
 install -m 755 "$SCRIPT_DIR/gereh" /usr/local/bin/gereh
@@ -442,6 +445,21 @@ $(listen6 "$DEFAULT_SERVER")
         proxy_send_timeout 3600s;
     }
 
+    # database dumps for import (the app caps them at 2 GB)
+    location = /api/dbaas/upload {
+        client_max_body_size 2100m;
+        proxy_request_buffering off;
+        proxy_pass http://gereh_app;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
     # web console: noVNC's WebSocket → the app's VNC bridge (src/server/vnc-proxy.ts) → the VPS's VNC port
     location /vnc/ {
         proxy_pass http://127.0.0.1:${VNC_PROXY_PORT:-6081};
@@ -530,10 +548,10 @@ if [[ $WITH_BACKUP == 1 ]]; then
   step "پشتیبان‌گیری روزانه"
   cat > /etc/cron.d/gereh-backup <<'EOF'
 # daily PostgreSQL + uploads backup, kept 14 days in /var/backups/gereh
-30 3 * * * root /usr/local/bin/gereh backup >/dev/null 2>&1
+30 3 * * * root /usr/local/bin/gereh backup 2>&1 | logger -t gereh-backup
 EOF
   chmod 644 /etc/cron.d/gereh-backup
-  say "هر شب ساعت ۳:۳۰ در /var/backups/gereh (نسخه‌ای را خارج از سرور هم نگه دارید)"
+  say "هر شب ساعت ۳:۳۰ در /var/backups/gereh (گزارش: journalctl -t gereh-backup). برای رمزنگاری و ارسال به بیرون از سرور: gereh help"
 fi
 
 # ---------------- done ----------------

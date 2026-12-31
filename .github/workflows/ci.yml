@@ -63,3 +63,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: shellcheck -S warning deploy/install.sh deploy/gereh
       - run: bash -n deploy/install.sh && bash -n deploy/gereh && bash deploy/install.sh --help >/dev/null
+      # backup, restore, rollback and the Nginx patch on a throwaway PostgreSQL cluster (the runner image has all of it)
+      - run: bash tests/deploy/gereh.test.sh
