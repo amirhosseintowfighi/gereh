@@ -1,4 +1,4 @@
-import { AdminBilling } from "@/components/panel/admin";
+import { AdminBilling } from "@/components/panel/admin-billing";
 
 export const metadata = { title: "مالی" };
 
