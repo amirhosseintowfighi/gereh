@@ -28,7 +28,7 @@ export function LegalPage({ doc, lang = "fa" }: { doc: LegalDoc; lang?: LegalLan
           <h2 className="text-2xl font-black">{d.title}</h2>
           {d.sections.map(([h, body], i) => (
             <section key={h}>
-              <h3 className="font-extrabold text-lg flex items-center gap-3"><span className="mono text-xs text-white/50">{String(i + 1).padStart(2, "0")}</span>{h}</h3>
+              <h3 className="font-extrabold text-lg flex items-center gap-3"><span className="mono text-xs text-white/60">{String(i + 1).padStart(2, "0")}</span>{h}</h3>
               {typeof body === "string" ? <p className="text-white/65 leading-8 mt-2">{body}</p>
                 : <ul className="list-disc ps-5 mt-2 space-y-1.5 text-white/65 leading-8 marker:text-white/35">{body.map((b) => <li key={b}>{b}</li>)}</ul>}
             </section>
