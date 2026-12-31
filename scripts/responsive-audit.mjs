@@ -40,7 +40,7 @@ const PUBLIC = [
   "/devops", "/devops/ci-cd", "/docs/ai-api", "/docs/api", "/docs/geo-dns", "/docs/inquiry", "/docs/mcp", "/docs/paas", "/docs/paas/ci-cd",
   "/domains", "/domains/ir", "/domains?q=novinbrand.ir", "/geo-dns", "/hosting", "/inquiry", "/kb", "/kb/connect-to-server-ssh", "/mail", "/mirror",
   "/paas", "/paas/nextjs", "/paas/databases", "/pricing/calculator", "/privacy", "/sla", "/status", "/storage", "/terms", "/vps", "/wordpress",
-  "/en", "/en/about", "/en/devops", "/en/domains", "/en/hosting", "/en/paas", "/en/vps",
+  "/en", "/en/about", "/en/devops", "/en/domains", "/en/hosting", "/en/paas", "/en/privacy", "/en/sla", "/en/terms", "/en/vps",
   "/auth", "/auth?mode=register", "/team/accept?token=demo", "/pay/sim?authority=SIM-DEMO-1&amount=2950000&cb=/api/pay/callback/sim", "/not-a-page",
 ];
 // an unknown URL must show the 404 page
