@@ -156,7 +156,7 @@ describe("links and sales", () => {
 
     await asAdmin();
     const r = await call<CampaignResult>("campaigns.result", id);
-    expect(r).toMatchObject({ clicks: 3, visitors: 2, signups: 1, orders: 2, paidOrders: 1, couponUses: 2 });
+    expect(r).toMatchObject({ clicks: 3, visitors: 2, signups: 1, orders: 2, paidOrders: 1, couponUses: 1 });
     expect(r.revenue).toBeGreaterThan(0);
     expect(r.daily.at(-1)).toMatchObject({ clicks: 3 });
     expect(r.daily.at(-1)!.revenue).toBe(r.revenue);

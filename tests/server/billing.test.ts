@@ -46,7 +46,7 @@ describe("checkout prices on the server", () => {
     expect(await fails("billing.checkout", [])).toBeTruthy();
   });
 
-  it("coupons: validated, discounted, counted; invalid codes refused", async () => {
+  it("coupons: validated, discounted, counted once paid; invalid codes refused", async () => {
     await asUser();
     const q = await call<{ discount: number }>("billing.quote", "welcome", 1_000_000);
     expect(q.discount).toBe(100_000);
@@ -54,6 +54,8 @@ describe("checkout prices on the server", () => {
     expect(await fails("billing.quote", "MIGRATE50", 1)).toContain("معتبر نیست");
     const inv = await call<Inv>("billing.checkout", [{ t: "plan", kind: "cloud", plan: "c2", loc: "thr", cycle: "m" }], "WELCOME");
     expect(inv.items.at(-1)).toEqual({ desc: "کد تخفیف WELCOME", amount: -Math.round(VPS.cloud[1].price / 10) });
+    expect((await (await db()).select().from(coupons).where(eq(coupons.code, "WELCOME")))[0].used).toBe(1208);
+    await call("billing.pay", inv.id, "wallet");
     expect((await (await db()).select().from(coupons).where(eq(coupons.code, "WELCOME")))[0].used).toBe(1209);
   });
 

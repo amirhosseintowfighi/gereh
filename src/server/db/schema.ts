@@ -186,6 +186,8 @@ export const invoices = pgTable("invoices", {
   /** what to activate/extend when paid: [{kind:"server"|"hosting"|"domain"|"order", ...}] */
   fulfil: jsonb("fulfil").$type<unknown[]>().notNull().default([]),
   coupon: text("coupon"),
+  /** true once this invoice is part of coupons.used (it is counted when paid) */
+  couponCounted: boolean("coupon_counted").default(false),
   /** VAT % frozen at issue time */
   taxRate: integer("tax_rate").notNull().default(10),
   /** payer's legal details for an official (رسمی) invoice */
