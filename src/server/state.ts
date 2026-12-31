@@ -13,6 +13,7 @@ import type { DB } from "./db/client";
 import * as t from "./db/schema";
 import type { Auth } from "./auth";
 import { memberAccess } from "./account-extras";
+import { adminTotals, NO_TOTALS } from "./admin-lists";
 import { paas } from "./paas/driver";
 import { virtFromEnv } from "./virt/driver";
 import { planHints, quotaOf, syncInfo } from "./virt/sync";
@@ -84,7 +85,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   const empty: ClientDB = {
     users: [], servers: [], hosting: [], domains: [], invoices: [], transactions: [], tickets: [], sshKeys: [], apiTokens: [], sessions: [],
     notifPrefs: {}, channels: [], bots: { telegram: false, bale: false }, twofa: false, emailVerified: false, inbox: [], notifications: [], activity: [], nodes: [], locations: [], virtGroups: [], coupons: [], announcements: [], audit: [], staff: [],
-    settings: { ...settings, smsKeySet: false }, plans, tlds, virt: {}, virtLog: [], planMap: [], undelivered: 0, osTemplates: [], isos: [], affiliate: { code: "", referred: 0, earned: 0 }, incidents: [], chats: [], posts: [], devopsLeads: [], devopsProjects: [], paasApps: [], paasDbs: [], paasPlans: [], paasDriver: "", inquiry: EMPTY_INQUIRY, ai: EMPTY_AI, geo: EMPTY_GEO, storage: EMPTY_STORAGE, team: { members: [], invites: [], memberships: [] },
+    settings: { ...settings, smsKeySet: false }, plans, tlds, virt: {}, virtLog: [], planMap: [], undelivered: 0, totals: NO_TOTALS, osTemplates: [], isos: [], affiliate: { code: "", referred: 0, earned: 0 }, incidents: [], chats: [], posts: [], devopsLeads: [], devopsProjects: [], paasApps: [], paasDbs: [], paasPlans: [], paasDriver: "", inquiry: EMPTY_INQUIRY, ai: EMPTY_AI, geo: EMPTY_GEO, storage: EMPTY_STORAGE, team: { members: [], invites: [], memberships: [] },
   };
   if (!auth) return { session: null, db: empty };
 
@@ -279,6 +280,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   const mapped = new Map(planMap.map((m) => [m.id, m]));
   out.planMap = [...planRows.filter((p) => p.kind !== "hosting").map((p) => ({ id: p.id, name: (p.data as Plan).name })), { id: "custom", name: "پیکربندی سفارشی" }]
     .map((p) => ({ plid: 0, group: "", virt: "", ...mapped.get(p.id), ...p }));
+  out.totals = await adminTotals(db, { users: vUsers, billing: vBill });
   out.undelivered = vSvc ? await undeliveredCount(db) : 0;
   out.inbox = inbox.map((m) => ({ id: m.id, name: m.name, email: m.email, dept: m.dept, subject: m.subject, message: m.message, at: faDateTime(m.createdAt) }));
   return { session: clientSession(auth), db: out };
