@@ -55,7 +55,7 @@ export const cfg = () => ({
   sftpImage: env("PAAS_SFTP_IMAGE", "atmoz/sftp:debian"),
   sftpUid: env("PAAS_SFTP_UID", "0"),
   builderImage: env("PAAS_BUILDER_IMAGE", "registry.gereh.net/gereh/builder:1"),
-  kanikoImage: env("PAAS_KANIKO_IMAGE", "gcr.io/kaniko-project/executor:v1.23.2"),
+  kanikoImage: env("PAAS_KANIKO_IMAGE", "gcr.io/kaniko-project/executor:v1.23.2@sha256:9e69fd4330ec887829c780f5126dd80edc663df6def362cd22e79bcdf00ac53f"),
   mcImage: env("PAAS_MC_IMAGE", "minio/mc:RELEASE.2025-04-16T18-13-26Z"),
   bucket: env("PAAS_BACKUP_BUCKET", "gereh-backups"),
   ingressIp: env("PAAS_INGRESS_IP"),

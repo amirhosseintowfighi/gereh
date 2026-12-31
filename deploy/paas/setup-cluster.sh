@@ -43,15 +43,28 @@ fi
 say "packages"
 apt-get update -qq && apt-get install -y -qq curl apache2-utils jq >/dev/null
 
+# Installers are pinned to a release and checked against the checksum recorded here before they run (each one then
+# verifies the binary it downloads). To move to another version set K3S_VERSION and K3S_INSTALLER_SHA256 (or the HELM_ pair).
+run_pinned() { # url sha256 [args…]
+  local f; f=$(mktemp)
+  curl -fsSL "$1" -o "$f" && echo "$2  $f" | sha256sum -c --quiet - || { rm -f "$f"; die "the installer from $1 could not be downloaded or its checksum differs"; }
+  bash "$f" "${@:3}"; rm -f "$f"
+}
+K3S_VERSION=${K3S_VERSION:-v1.36.8+k3s1}
+K3S_INSTALLER_SHA256=${K3S_INSTALLER_SHA256:-46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad}
+HELM_VERSION=${HELM_VERSION:-v3.22.2}
+HELM_INSTALLER_SHA256=${HELM_INSTALLER_SHA256:-e4a604efcff328eef2b2c7e67445d609f333e3875b34420ebf4e5ae379d259bb}
+
 say "k3s (without Traefik; ingress-nginx is installed below)"
 if ! command -v k3s >/dev/null; then
-  curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --disable traefik --write-kubeconfig-mode 600" sh -
+  INSTALL_K3S_VERSION=$K3S_VERSION INSTALL_K3S_EXEC="server --disable traefik --write-kubeconfig-mode 600" \
+    run_pinned "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION/+/%2B}/install.sh" "$K3S_INSTALLER_SHA256"
 fi
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 until kubectl get nodes 2>/dev/null | grep -q ' Ready'; do sleep 3; done
 
 say "helm"
-command -v helm >/dev/null || curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+command -v helm >/dev/null || DESIRED_VERSION=$HELM_VERSION run_pinned "https://raw.githubusercontent.com/helm/helm/$HELM_VERSION/scripts/get-helm-3" "$HELM_INSTALLER_SHA256"
 
 # snippets are enabled for the app CDN (proxy_cache); only the Gereh driver can write Ingresses
 say "ingress-nginx (default certificate = *.$APPS_DOMAIN, edge cache, compression)"
@@ -123,7 +136,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: kaniko
-          image: gcr.io/kaniko-project/executor:v1.23.2
+          image: gcr.io/kaniko-project/executor:v1.23.2@sha256:9e69fd4330ec887829c780f5126dd80edc663df6def362cd22e79bcdf00ac53f
           args: ["--context=dir:///ctx", "--dockerfile=/ctx/Dockerfile", "--destination=registry.$APPS_DOMAIN/gereh/builder:1"]
           volumeMounts: [{ name: ctx, mountPath: /ctx }, { name: push, mountPath: /kaniko/.docker }]
       volumes:

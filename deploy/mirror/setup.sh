@@ -22,7 +22,8 @@ say "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq ca-certificates curl jq nginx certbot python3-certbot-nginx >/dev/null
-command -v docker >/dev/null || { curl -fsSL https://get.docker.com | sh >/dev/null; }
+# Docker from the distribution's own signed packages
+command -v docker >/dev/null || apt-get install -y -qq docker.io >/dev/null
 
 say "Nexus ($IMAGE)"
 mkdir -p "$DATA" && chown -R 200:200 "$DATA"
