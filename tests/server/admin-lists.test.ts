@@ -115,6 +115,15 @@ describe("the admin state", () => {
     const cs = (await d.select().from(users)).filter((u) => u.role === "user");
     expect(s.totals).toMatchObject({ customers: cs.filter((u) => u.status !== "deleted").length, activeCustomers: cs.filter((u) => u.status === "active").length, pendingKyc: cs.filter((u) => u.kyc === "pending").length });
   });
+  it("does not grow with customers and invoices that nothing on the page shows", async () => {
+    const before = await state();
+    await many(200);
+    const after = await state();
+    expect(after.users.length).toBe(before.users.length);
+    expect(after.invoices.length).toBe(6);
+    expect(after.transactions).toEqual([]);
+    expect(JSON.stringify(after).length - JSON.stringify(before).length).toBeLessThan(500);
+  });
   it("names every customer its records mention", async () => {
     const s = await state(), known = new Set(s.users.map((u) => u.id));
     for (const x of [...s.servers, ...s.hosting, ...s.domains, ...s.tickets, ...s.invoices, ...s.paasApps, ...s.paasDbs, ...s.storage.buckets, ...s.geo.zones, ...s.inquiry.calls, ...s.devopsProjects]) expect(known).toContain(x.userId);

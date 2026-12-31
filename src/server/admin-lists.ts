@@ -6,7 +6,7 @@ import { z } from "zod";
 import { toEnDigits } from "@/lib/format";
 import { faDate, faDateTime } from "@/lib/jalali";
 import { maskEmail, maskPhone } from "@/lib/rbac";
-import type { AdminTotals, Invoice, User } from "@/lib/types";
+import type { AdminTotals, ClientDB, Invoice, User } from "@/lib/types";
 import type { DB } from "./db/client";
 import * as t from "./db/schema";
 
@@ -60,7 +60,8 @@ export const kycQueue = async (db: DB, pii: boolean) =>
 /** invGross (src/lib/money.ts) in SQL: the same floating-point steps, so both always agree */
 const gross = sql<number>`(floor(coalesce((select sum(x.amount) from invoice_items x where x.invoice_id = "invoices"."id"), 0)::float8 * (1 + "invoices"."tax_rate"::float8 / 100) / 1000 + 0.5) * 1000)`;
 
-export const staffInvoice = (i: typeof t.invoices.$inferSelect, items: { desc: string; amount: number }[]): Invoice => ({
+/** an invoice as the panels show it */
+export const clientInvoice = (i: typeof t.invoices.$inferSelect, items: { desc: string; amount: number }[]): Invoice => ({
   id: i.id, userId: i.userId, date: faDate(i.createdAt), due: faDate(i.dueAt), status: i.status, tax: i.taxRate, official: i.official ?? null, paidAt: i.paidAt ? faDateTime(i.paidAt) : "",
   items: items.map((x) => ({ desc: x.desc, amount: x.amount })),
 });
@@ -76,7 +77,7 @@ export async function invoicePage(db: DB, f: z.infer<typeof invoiceQuery>, names
   ]);
   const ids = rows.map((r) => r.i.id);
   const items = ids.length ? await db.select().from(t.invoiceItems).where(inArray(t.invoiceItems.invoiceId, ids)).orderBy(asc(t.invoiceItems.id)) : [];
-  return { total, offset, limit, rows: rows.map((r) => ({ ...staffInvoice(r.i, items.filter((x) => x.invoiceId === r.i.id)), customer: names ? r.name : "" })) };
+  return { total, offset, limit, rows: rows.map((r) => ({ ...clientInvoice(r.i, items.filter((x) => x.invoiceId === r.i.id)), customer: names ? r.name : "" })) };
 }
 
 export const NO_TOTALS: AdminTotals = { customers: 0, activeCustomers: 0, pendingKyc: 0, invoices: {} };
@@ -88,4 +89,14 @@ export async function adminTotals(db: DB, sees: { users: boolean; billing: boole
     sees.billing ? db.select({ status: t.invoices.status, count: sql<number>`count(*)::int`, gross: sql<number>`sum(${gross})::float8` }).from(t.invoices).groupBy(t.invoices.status) : [],
   ]);
   return { ...NO_TOTALS, ...u, invoices: Object.fromEntries(inv.map((r) => [r.status, { count: r.count, gross: Number(r.gross) }])) };
+}
+
+/** the customers the state's own records belong to: pages show an owner's name next to a service, ticket or invoice */
+export async function namedCustomers(db: DB, s: ClientDB, o: { pii: boolean; me: string; services: Map<string, number> }) {
+  const ids = new Set([s.servers, s.hosting, s.domains, s.tickets, s.invoices, s.paasApps, s.paasDbs, s.devopsProjects, s.storage.buckets, s.geo.zones, s.inquiry.calls].flatMap((l) => l.map((x) => x.userId)));
+  ids.delete(o.me); // already there
+  if (!ids.size) return [];
+  // one parameter however many ids there are
+  const rows = await db.select().from(t.users).where(sql`${t.users.id} in (select jsonb_array_elements_text(${JSON.stringify([...ids])}::jsonb))`).orderBy(asc(t.users.createdAt));
+  return rows.map((u) => staffUser(u, o.pii, o.services.get(u.id) ?? 0));
 }

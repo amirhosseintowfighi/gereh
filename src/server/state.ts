@@ -1,6 +1,7 @@
 /* Builds the ClientDB the UI renders for one session.
    Customers (and staff impersonating one) get only that customer's records plus public catalog data;
-   staff in the admin panel get every record. Secrets (password hashes, 2FA secrets, token hashes,
+   staff in the admin panel get every service and ticket their role may see, and page through customers, invoices
+   and transactions on the server (./admin-lists.ts). Secrets (password hashes, 2FA secrets, token hashes,
    gateway keys) never leave this file. */
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, max, ne, sql, sum } from "drizzle-orm";
@@ -13,7 +14,7 @@ import type { DB } from "./db/client";
 import * as t from "./db/schema";
 import type { Auth } from "./auth";
 import { memberAccess } from "./account-extras";
-import { adminTotals, NO_TOTALS } from "./admin-lists";
+import { adminTotals, namedCustomers, NO_TOTALS, clientInvoice } from "./admin-lists";
 import { paas } from "./paas/driver";
 import { virtFromEnv } from "./virt/driver";
 import { planHints, quotaOf, syncInfo } from "./virt/sync";
@@ -73,6 +74,9 @@ export function clientSession(auth: Auth | null): Session | null {
 }
 
 /** scope "admin" only for staff on /admin; customers and impersonation get "customer" */
+/** staff read the full invoice list page by page (admin.invoiceList); the dashboard shows this many */
+const LATEST_INVOICES = 6;
+
 export async function buildState(db: DB, auth: Auth | null, scope: "customer" | "admin"): Promise<{ session: Session | null; db: ClientDB }> {
   const settings = await getSettings(db);
   const [planRows, tldRows] = await Promise.all([
@@ -105,14 +109,14 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   const own = <T extends { userId: unknown }>(col: T["userId"], ok: boolean, group: string) => (admin ? (ok ? undefined : sql`false`) : eq(col as never, uidFor(group)));
 
   const [users, servers, hosting, domains, invoices, items, txs, tickets, msgs, anns, osT, isoRows, nodes] = await Promise.all([
-    admin && vUsers ? db.select().from(t.users).orderBy(asc(t.users.createdAt)) : db.select().from(t.users).where(eq(t.users.id, uid)),
+    db.select().from(t.users).where(eq(t.users.id, uid)),
     db.select().from(t.servers).where(own(t.servers.userId, vSvc, "servers")).orderBy(asc(t.servers.createdAt)),
     db.select().from(t.hosting).where(own(t.hosting.userId, vSvc, "hosting")).orderBy(asc(t.hosting.createdAt)),
     db.select().from(t.domains).where(own(t.domains.userId, vSvc, "domains")).orderBy(asc(t.domains.registeredAt)),
-    db.select().from(t.invoices).where(own(t.invoices.userId, vBill, "billing")).orderBy(desc(t.invoices.createdAt), desc(t.invoices.id)),
-    admin ? (vBill ? db.select().from(t.invoiceItems).orderBy(asc(t.invoiceItems.id)) : [])
+    ((q) => (admin ? q.limit(LATEST_INVOICES) : q))(db.select().from(t.invoices).where(own(t.invoices.userId, vBill, "billing")).orderBy(desc(t.invoices.createdAt), desc(t.invoices.id)).$dynamic()),
+    admin ? (vBill ? db.select().from(t.invoiceItems).where(inArray(t.invoiceItems.invoiceId, db.select({ id: t.invoices.id }).from(t.invoices).orderBy(desc(t.invoices.createdAt), desc(t.invoices.id)).limit(LATEST_INVOICES))).orderBy(asc(t.invoiceItems.id)) : [])
       : db.select({ id: t.invoiceItems.id, invoiceId: t.invoiceItems.invoiceId, desc: t.invoiceItems.desc, amount: t.invoiceItems.amount }).from(t.invoiceItems).innerJoin(t.invoices, eq(t.invoices.id, t.invoiceItems.invoiceId)).where(eq(t.invoices.userId, uidFor("billing"))).orderBy(asc(t.invoiceItems.id)),
-    db.select().from(t.transactions).where(own(t.transactions.userId, vBill, "billing")).orderBy(desc(t.transactions.createdAt)),
+    admin ? [] : db.select().from(t.transactions).where(own(t.transactions.userId, vBill, "billing")).orderBy(desc(t.transactions.createdAt)),
     db.select().from(t.tickets).where(own(t.tickets.userId, vTk, "tickets")).orderBy(desc(t.tickets.updatedAt)),
     admin ? (vTk ? db.select().from(t.ticketMessages).orderBy(asc(t.ticketMessages.id)) : [])
       : db.select({ id: t.ticketMessages.id, ticketId: t.ticketMessages.ticketId, from: t.ticketMessages.from, name: t.ticketMessages.name, text: t.ticketMessages.text, createdAt: t.ticketMessages.createdAt, ai: t.ticketMessages.ai }).from(t.ticketMessages).innerJoin(t.tickets, eq(t.tickets.id, t.ticketMessages.ticketId)).where(eq(t.tickets.userId, uidFor("tickets"))).orderBy(asc(t.ticketMessages.id)),
@@ -183,7 +187,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
     hosting: hosting.map((h) => ({ id: h.id, userId: h.userId, domain: h.domain, plan: h.plan, diskUsed: h.diskUsed, diskTotal: h.diskTotal, bwUsed: h.bwUsed, bwTotal: h.bwTotal, emails: h.emails, dbs: h.dbs, status: h.status, expires: faDate(h.expiresAt), price: h.price, panel: h.panel, server: h.server, autoRenew: h.autoRenew })),
     domains: domains.map((d) => ({ id: d.id, userId: d.userId, name: d.name, registered: faDate(d.registeredAt), expires: faDate(d.expiresAt), autoRenew: d.autoRenew, privacy: d.privacy, locked: d.locked, status: d.status, ns: d.ns, authCode: d.locked || admin || !may("domains.transferOut") ? "" : d.authCode,
       dns: (dnsBy.get(d.id) || []).map((r) => ({ id: r.id, type: r.type, name: r.name, value: r.value, ttl: r.ttl, ...(r.priority !== null ? { priority: r.priority } : {}), ...(r.proxied ? { proxied: true } : {}) })) })),
-    invoices: invoices.map((i) => ({ id: i.id, userId: i.userId, date: faDate(i.createdAt), due: faDate(i.dueAt), status: i.status, tax: i.taxRate, official: i.official ?? null, paidAt: i.paidAt ? faDateTime(i.paidAt) : "", items: (itemsBy.get(i.id) || []).map((x) => ({ desc: x.desc, amount: x.amount })) })),
+    invoices: invoices.map((i) => clientInvoice(i, itemsBy.get(i.id) || [])),
     transactions: txs.map((x) => ({ id: x.id, userId: x.userId, date: faDate(x.createdAt), type: x.type, amount: x.amount, method: x.method, desc: x.desc })),
     tickets: tickets.map((x) => ({ id: x.id, userId: x.userId, subject: x.subject, dept: x.dept, priority: x.priority, status: x.status, service: x.service, assignee: x.assignee, updated: faDate(x.updatedAt),
       messages: (msgBy.get(x.id) || []).map((m) => ({ from: m.from, name: m.name, text: m.text, at: faDateTime(m.createdAt), ...(m.ai ? { ai: true } : {}) })),
@@ -280,6 +284,7 @@ export async function buildState(db: DB, auth: Auth | null, scope: "customer" | 
   const mapped = new Map(planMap.map((m) => [m.id, m]));
   out.planMap = [...planRows.filter((p) => p.kind !== "hosting").map((p) => ({ id: p.id, name: (p.data as Plan).name })), { id: "custom", name: "پیکربندی سفارشی" }]
     .map((p) => ({ plid: 0, group: "", virt: "", ...mapped.get(p.id), ...p }));
+  if (vUsers) out.users = [...out.users, ...await namedCustomers(db, out, { pii, me: auth.user.id, services: servicesBy })];
   out.totals = await adminTotals(db, { users: vUsers, billing: vBill });
   out.undelivered = vSvc ? await undeliveredCount(db) : 0;
   out.inbox = inbox.map((m) => ({ id: m.id, name: m.name, email: m.email, dept: m.dept, subject: m.subject, message: m.message, at: faDateTime(m.createdAt) }));
