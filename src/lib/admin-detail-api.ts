@@ -1,7 +1,13 @@
 /* Client calls for the staff order detail, customer 360 view and admin search. Reads return a view the
    component keeps; fixes also refresh the shared panel state. */
 import { refresh } from "./store";
+import type { TableQuery } from "@/components/ui-client";
+import type { Invoice, User } from "./types";
 import type { Check, OrderDetail, SearchHit, TxFilter, UserActivity, UserOrders, UserServices, UserSummary, UserUsage } from "./admin-detail";
+
+type Page<T> = { total: number; offset: number; limit: number; rows: T[] };
+/** an invoice in the staff list, with the customer's name ("" when the role may not see customers) */
+export type InvoiceRow = Invoice & { customer: string };
 
 /** one audit log entry as the server pages it (src/server/audit-log.ts) */
 export type AuditRow = { id: string; at: string; actor: string; actorId: string; action: string; entity: string; target: string; reason: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; result: string; ip: string; requestId: string };
@@ -36,5 +42,9 @@ export const adminDetailApi = {
   resetTwofa: (id: string, reason: string) => write("admin.resetTwofa", id, reason),
   notifyUser: (id: string, text: string) => write("admin.notifyUser", id, text),
   history: (id: string, offset = 0) => read<{ total: number; offset: number; limit: number; rows: AuditRow[] }>("admin.userHistory", id, { offset }),
+  users: (f: TableQuery) => read<Page<User>>("admin.userList", f),
+  customerOptions: (f: { q?: string; id?: string }) => read<User[]>("admin.customerOptions", f),
+  kycQueue: () => read<User[]>("admin.kycQueue"),
+  invoices: (f: TableQuery) => read<Page<InvoiceRow>>("admin.invoiceList", f),
   audit: (f: AuditQuery) => read<{ total: number; offset: number; limit: number; rows: AuditRow[]; actors: { id: string; name: string }[] }>("admin.auditList", f),
 };

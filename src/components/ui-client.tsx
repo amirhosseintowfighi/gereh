@@ -442,9 +442,12 @@ export function Bars({ data, labels, height = 160, fmt = (v: number) => fa(v) }:
 
 export type Column<T> = { key: string; label: string; sortable?: boolean; sortValue?: (r: T) => number | string; render?: (r: T) => React.ReactNode; className?: string };
 type Filter = { key: string; label: string; options: string[] };
-/** sortable, searchable, paginated table */
-export function DataTable<T extends { id: string | number }>({ columns, rows, searchKeys = [], filters, pageSize = 8, onRowClick, empty = "موردی پیدا نشد.", toolbar, searchPlaceholder = "جست‌وجو" }: {
+/** what a server-paged table asks for: the search text, page, sort column and one value per active filter */
+export type TableQuery = { q: string; offset: number; limit: number; sort?: string; dir?: "asc" | "desc" } & Record<string, unknown>;
+/** sortable, searchable, paginated table; with `server`, `rows` is one page and every change is asked of the server */
+export function DataTable<T extends { id: string | number }>({ columns, rows, searchKeys = [], filters, pageSize = 8, onRowClick, empty = "موردی پیدا نشد.", toolbar, searchPlaceholder = "جست‌وجو", server }: {
   columns: Column<T>[]; rows: T[]; searchKeys?: (keyof T & string)[]; filters?: Filter[]; pageSize?: number; onRowClick?: (r: T) => void; empty?: string; toolbar?: React.ReactNode; searchPlaceholder?: string;
+  server?: { total: number; loading: boolean; error: string; onQuery: (q: TableQuery) => void };
 }) {
   const [q, setQ] = useState("");
   const narrow = useMedia("(max-width: 767.98px)");
@@ -453,15 +456,26 @@ export function DataTable<T extends { id: string | number }>({ columns, rows, se
   const [fv, setFv] = useState<Record<string, string>>(() => Object.fromEntries((filters || []).map((f) => [f.key, "all"])));
   const term = toEnDigits(q.trim().toLowerCase());
   const rec = (r: T) => r as unknown as Record<string, unknown>;
-  let list = rows.filter((r) => (!term || searchKeys.some((k) => toEnDigits(String(rec(r)[k] ?? "")).toLowerCase().includes(term))) && (filters || []).every((f) => fv[f.key] === "all" || rec(r)[f.key] === fv[f.key]));
-  if (sort) {
+  let list = server ? rows : rows.filter((r) => (!term || searchKeys.some((k) => toEnDigits(String(rec(r)[k] ?? "")).toLowerCase().includes(term))) && (filters || []).every((f) => fv[f.key] === "all" || rec(r)[f.key] === fv[f.key]));
+  if (sort && !server) {
     const c = columns.find((x) => x.key === sort.key)!;
     const val = (r: T) => (c.sortValue ? c.sortValue(r) : (rec(r)[sort.key] as number | string));
     list = list.slice().sort((a, b) => { const x = val(a), y = val(b); return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fa")) * sort.dir; });
   }
-  const pages = Math.max(1, Math.ceil(list.length / pageSize));
+  const total = server ? server.total : list.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
   const cur = Math.min(page, pages - 1);
-  const view = list.slice(cur * pageSize, cur * pageSize + pageSize);
+  const view = server ? rows : list.slice(cur * pageSize, cur * pageSize + pageSize);
+  const none = server?.loading ? "در حال بارگذاری…" : server?.error || empty;
+  const asked = useRef(q);
+  const onQuery = server?.onQuery;
+  const picked = JSON.stringify(Object.fromEntries(Object.entries(fv).filter(([, v]) => v !== "all")));
+  useEffect(() => {
+    if (!onQuery) return;
+    // typing waits for a pause; pages, filters and sorting are asked for at once
+    const id = setTimeout(() => { asked.current = q; onQuery({ q: q.trim(), offset: cur * pageSize, limit: pageSize, ...(sort ? { sort: sort.key, dir: sort.dir === 1 ? "asc" : "desc" } : {}), ...JSON.parse(picked) }); }, asked.current === q ? 0 : 250);
+    return () => clearTimeout(id);
+  }, [onQuery, q, cur, pageSize, sort, picked]);
   return (
     <div>
       {(searchKeys.length > 0 || filters || toolbar) && (
@@ -483,7 +497,7 @@ export function DataTable<T extends { id: string | number }>({ columns, rows, se
       )}
       {/* below md: one card per row (first column as its title) instead of a table that scrolls sideways */}
       {narrow ? <ul className="space-y-2.5">
-        {view.length === 0 && <li className={GLASS + " rounded-[1.4rem] p-8 text-center text-sm text-white/55 leading-7"}><Icon name="search-x" size={20} className="mx-auto mb-2 text-white/50" />{empty}</li>}
+        {view.length === 0 && <li className={GLASS + " rounded-[1.4rem] p-8 text-center text-sm text-white/55 leading-7"}><Icon name="search-x" size={20} className="mx-auto mb-2 text-white/50" />{none}</li>}
         {view.map((r) => {
           const [head, ...rest] = columns;
           return (
@@ -518,7 +532,7 @@ export function DataTable<T extends { id: string | number }>({ columns, rows, se
             ))}
           </tr></thead>
           <tbody>
-            {view.length === 0 && <tr><td colSpan={columns.length} className="p-10 text-center text-white/55 leading-7"><Icon name="search-x" size={20} className="mx-auto mb-2 text-white/50" />{empty}</td></tr>}
+            {view.length === 0 && <tr><td colSpan={columns.length} className="p-10 text-center text-white/55 leading-7"><Icon name="search-x" size={20} className="mx-auto mb-2 text-white/50" />{none}</td></tr>}
             {view.map((r) => (
               <tr key={r.id} onClick={onRowClick ? () => onRowClick(r) : undefined} tabIndex={onRowClick ? 0 : undefined}
                 onKeyDown={onRowClick ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(r); } : undefined}
@@ -531,7 +545,7 @@ export function DataTable<T extends { id: string | number }>({ columns, rows, se
       </div>}
       {pages > 1 && (
         <div className="flex items-center justify-between gap-3 mt-4 text-xs text-white/55">
-          <span>{fa(list.length)} مورد، صفحه {fa(cur + 1)} از {fa(pages)}</span>
+          <span>{fa(total)} مورد، صفحه {fa(cur + 1)} از {fa(pages)}</span>
           <div className="flex gap-1.5">
             <button type="button" disabled={cur === 0} onClick={() => setPage(cur - 1)} className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 grid place-items-center disabled:opacity-30 disabled:cursor-not-allowed hover:bg-white/10" aria-label="صفحه قبلی"><Icon name="chevron-right" size={16} /></button>
             <button type="button" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 grid place-items-center disabled:opacity-30 disabled:cursor-not-allowed hover:bg-white/10" aria-label="صفحه بعدی"><Icon name="chevron-left" size={16} /></button>

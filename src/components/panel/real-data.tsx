@@ -17,7 +17,7 @@ const mil = (n: number) => Math.round(n / 100_000) / 10;
 export function useAdminStats() {
   const db = useDB();
   // reloads when invoices, users or tickets change in the shared state
-  return useRemote("admin-stats:" + db.users.length + ":" + db.invoices.length + ":" + db.tickets.length, () => dashboardApi.admin());
+  return useRemote("admin-stats:" + db.totals.customers + ":" + Object.values(db.totals.invoices).map((x) => x.count + "/" + x.gross).join(",") + ":" + db.tickets.length, () => dashboardApi.admin());
 }
 
 export function AdminCharts({ x }: { x: ReturnType<typeof useAdminStats> }) {

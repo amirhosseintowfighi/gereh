@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BTN_G, BTN_MD, BTN_P, BTN_SM, INPUT } from "@/lib/cls";
 import { EMAIL_RE, PHONE_RE, fa, toEnDigits, toman } from "@/lib/format";
-import { api, byId, opKey, useDB } from "@/lib/store";
+import { api, opKey, useDB, type User } from "@/lib/store";
+import { adminDetailApi } from "@/lib/admin-detail-api";
+import { useServerTable } from "./server-table";
 import { useCan } from "./admin-access";
 import { useApp } from "../app-context";
 import { Icon } from "../icon";
@@ -16,15 +18,15 @@ export function AdminUsers() {
   const db = useDB(); const router = useRouter();
   const { notify, prompt } = useApp();
   const canDo = useCan();
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<User | null>(null);
+  const list = useServerTable(10, adminDetailApi.users);
   const [adj, setAdj] = useState(() => ({ amount: "", reason: "", key: opKey() }));
   const [newU, setNewU] = useState<{ name: string; email: string; phone: string } | null>(null);
-  const u = sel ? byId(db.users, sel) : undefined;
-  const customers = db.users.filter((x) => x.role === "user");
+  const u = sel ? list.rows.find((x) => x.id === sel.id) ?? sel : undefined;
   return (
     <div>
-      <PageTitle title="کاربران" sub={fa(customers.length) + " کاربر"} action={<button type="button" onClick={() => setNewU({ name: "", email: "", phone: "" })} className={BTN_P + BTN_MD}><Icon name="user-plus" size={16} /> کاربر جدید</button>} />
-      <DataTable rows={customers} searchKeys={["name", "email", "phone"]} searchPlaceholder="نام، ایمیل یا موبایل" filters={[{ key: "status", label: "وضعیت", options: ["active", "pending", "suspended"] }, { key: "kyc", label: "احراز", options: ["verified", "pending", "none"] }]}
+      <PageTitle title="کاربران" sub={fa(db.totals.customers) + " کاربر"} action={<button type="button" onClick={() => setNewU({ name: "", email: "", phone: "" })} className={BTN_P + BTN_MD}><Icon name="user-plus" size={16} /> کاربر جدید</button>} />
+      <DataTable {...list} searchKeys={["name", "email", "phone"]} searchPlaceholder="نام، ایمیل یا موبایل" filters={[{ key: "status", label: "وضعیت", options: ["active", "pending", "suspended"] }, { key: "kyc", label: "احراز", options: ["verified", "pending", "none"] }]}
         onRowClick={(r) => router.push(("/admin/users/" + encodeURIComponent(r.id)) as never)} pageSize={10}
         columns={[
           { key: "name", label: "کاربر", sortable: true, render: (r) => <div className="flex items-center gap-3"><span className="w-9 h-9 rounded-xl tile grid place-items-center font-black text-sm" aria-hidden="true">{r.name[0]}</span><div><div className="font-bold">{r.name}</div><div className="text-[11px] text-white/55 ltr text-end">{r.email}</div></div></div> },
@@ -34,7 +36,7 @@ export function AdminUsers() {
           { key: "kyc", label: "احراز", render: (r) => <StatusBadge s={r.kyc} /> },
           { key: "status", label: "وضعیت", render: (r) => <StatusBadge s={r.status} /> },
           { key: "joined", label: "عضویت", sortable: true },
-          { key: "a", label: "", className: "text-end", render: (r) => <button type="button" onClick={(e) => { e.stopPropagation(); setSel(r.id); setAdj({ amount: "", reason: "", key: opKey() }); }} className={ICON_BTN} aria-label={"اقدامات سریع " + r.name}><Icon name="settings-2" size={17} /></button> },
+          { key: "a", label: "", className: "text-end", render: (r) => <button type="button" onClick={(e) => { e.stopPropagation(); setSel(r); setAdj({ amount: "", reason: "", key: opKey() }); }} className={ICON_BTN} aria-label={"اقدامات سریع " + r.name}><Icon name="settings-2" size={17} /></button> },
         ]} />
       <SideDrawer open={!!u} onClose={() => setSel(null)} title="جزئیات کاربر">
         {u && <>

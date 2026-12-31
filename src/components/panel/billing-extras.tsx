@@ -1,6 +1,7 @@
 "use client";
 /* Account billing tools (forecast, low-credit alert, budgets, project wallets, invoice profiles),
    notification matrix with Web Push, 2FA recovery codes, custom team roles and the staff settings. */
+import { CustomerSelect } from "./server-table";
 import { Fragment, useState } from "react";
 import { BTN_G, BTN_MD, BTN_P, BTN_SM, INPUT } from "@/lib/cls";
 import { fa, toEnDigits, toman } from "@/lib/format";
@@ -237,7 +238,6 @@ export function TeamExtras() {
 /* ---------- staff ---------- */
 export function AdminVpsBilling() {
   const x = useRemote("adminPrices", () => billingApi.adminPrices());
-  const db = useDB();
   const { notify } = useApp();
   const [p, setP] = useState<Record<string, string> | null>(null);
   const [grace, setGrace] = useState<string | null>(null);
@@ -258,7 +258,7 @@ export function AdminVpsBilling() {
       </Card>
       <Card title="سطح حساب مشتری" icon="badge-check">
         <div className="grid sm:grid-cols-[1fr_200px_auto] gap-2 items-end">
-          <Field label="مشتری"><Select label="مشتری" value={lv.user} onChange={(u) => setLv({ ...lv, user: u })} options={[{ value: "", label: "انتخاب کنید" }, ...db.users.filter((u) => u.role !== "admin").map((u) => ({ value: u.id, label: u.name + " — " + u.email }))]} /></Field>
+          <Field label="مشتری"><CustomerSelect value={lv.user} onChange={(u) => setLv({ ...lv, user: u })} text={(u) => u.name + " — " + u.email} /></Field>
           <Field label="سطح"><Select label="سطح" value={lv.level} onChange={(l) => setLv({ ...lv, level: l })} options={[{ value: "developer", label: "توسعه‌دهنده" }, { value: "startup", label: "استارتاپ" }, { value: "enterprise", label: "سازمانی" }]} /></Field>
           <AsyncButton disabled={!lv.user} onClick={async () => { await billingApi.adminSetLevel(lv.user, lv.level); notify("سطح حساب تغییر کرد"); }}>اعمال</AsyncButton>
         </div>

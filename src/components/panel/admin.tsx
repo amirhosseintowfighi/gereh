@@ -32,16 +32,15 @@ export function AdminDashboard() {
   const stats = useAdminStats();
   const st = stats.data;
   const fr = st?.firstResponse;
-  const customers = db.users.filter((u) => u.role !== "admin");
   const openT = db.tickets.filter((t) => t.status === "open" || t.status === "customer-reply");
-  const paid = db.invoices.filter((i) => i.status === "paid").reduce((s, i) => s + invGross(i, db.settings.tax), 0);
+  const paid = db.totals.invoices.paid?.gross ?? 0;
   return (
     <div>
       <PageTitle title="داشبورد مدیریت" sub={"گزارش لحظه‌ای، " + nowFa()} action={<Link href="/admin/announcements" className={BTN_G + BTN_MD}><Icon name="megaphone" size={16} /> اطلاعیه جدید</Link>} />
       {canDo("services:view") && <UndeliveredCard />}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {canDo("billing:view") && <StatCard icon="trending-up" label="پرداخت‌های ثبت‌شده" value={paid} suffix="تومان" sub="مجموع صورتحساب‌های پرداخت‌شده" tone="up" href="/admin/billing" />}
-        <StatCard icon="users" label="مشتریان فعال" value={customers.filter((u) => u.status === "active").length} sub={fa(customers.filter((u) => u.status !== "deleted").length) + " مشتری در مجموع، بدون کارکنان"} href="/admin/users" />
+        <StatCard icon="users" label="مشتریان فعال" value={db.totals.activeCustomers} sub={fa(db.totals.customers) + " مشتری در مجموع، بدون کارکنان"} href="/admin/users" />
         <StatCard icon="server" label="سرویس‌ها" value={db.servers.length + db.hosting.length + db.domains.length} sub={fa(db.servers.filter((s) => s.status === "running").length) + " سرور در حال اجرا"} href="/admin/services" />
         <StatCard icon="message-circle" label="تیکت‌های در انتظار" value={openT.length} sub={!fr ? "" : fr.minutes === null ? "اولین پاسخ: هنوز داده‌ای ثبت نشده" : "میانگین اولین پاسخ " + (fr.minutes >= 60 ? fa(Math.round(fr.minutes / 6) / 10, 1) + " ساعت" : fa(fr.minutes) + " دقیقه") + "، " + fr.period} tone={openT.length > 5 ? "down" : ""} href="/admin/tickets" />
       </div>
